@@ -68,7 +68,7 @@ over IPv6.
 
 ## The `bm` CLI
 
-`./bm` runs, checks and benchmarks the services. It runs on Node, which
+`bm` runs, checks and benchmarks the services. It runs on Node, which
 executes the TypeScript in `cli/` directly, and it never prompts, so scripts
 and agents can use it too. Results go to stdout and progress to stderr.
 `--json` prints a single JSON document. The exit code is 0 on success, 1 on
@@ -76,25 +76,33 @@ failure, 2 for bad flags and 130 after Ctrl-C.
 
 | Command | What it does |
 |---|---|
-| `./bm services` | List the services found in `languages/` |
-| `./bm up` | Start `encore run` in the background and wait until every service answers |
-| `./bm status` | Show which services answer (exit 1 if any is down) |
-| `./bm parity` | Check that every service answers exactly like `users-go` |
-| `./bm load` | Load-test the benchmark endpoints with ApacheBench |
-| `./bm down` | Stop the `encore run` session (database data is kept) |
+| `bm services` | List the services found in `languages/` |
+| `bm up` | Start `encore run` in the background and wait until every service answers |
+| `bm status` | Show which services answer (exit 1 if any is down) |
+| `bm parity` | Check that every service answers exactly like `users-go` |
+| `bm load` | Load-test the benchmark endpoints with ApacheBench |
+| `bm down` | Stop the `encore run` session (database data is kept) |
 
 ```sh
-./bm up
-./bm parity                                   # CRUD and benchmark endpoints, against users-go
-./bm load --tests sort,search                 # only these tests; groups expand (sort = sort:merge, sort:builtin)
-./bm load -s rust,go -t cpu --seconds 10      # some services, shorter runs
-./bm load --json --out results/run.json       # keep the numbers
-./bm load --dry-run                           # print the plan without running it
-./bm down
+bm up
+bm parity                                   # CRUD and benchmark endpoints, against users-go
+bm load --tests sort,search                 # only these tests; groups expand (sort = sort:merge, sort:builtin)
+bm load -s rust,go -t cpu --seconds 10      # some services, shorter runs
+bm load --json --out results/run.json       # keep the numbers
+bm load --dry-run                           # print the plan without running it
+bm down
 ```
 
+To run `bm` from any folder, link it into a directory on your PATH once:
+
+```sh
+ln -sf "$PWD/bm" /opt/homebrew/bin/bm   # or ~/.local/bin, from the repo root
+```
+
+Without the link, use `./bm` from the repo root.
+
 Services can be named by folder (`go`) or by service name (`users-go`), in a
-comma list or as repeated flags. `./bm <command> --help` lists each
+comma list or as repeated flags. `bm <command> --help` lists each
 command's flags.
 
 While `load` runs in a terminal, a progress line shows the current test,
@@ -102,7 +110,7 @@ its progress, the overall percentage and the time left, and each result row
 prints as soon as its test ends. Without a terminal, the CLI prints one plain
 line per test instead.
 
-`./bm parity` runs `bench/parity.sh`, which makes 32 CRUD requests covering
+`bm parity` runs `bench/parity.sh`, which makes 32 CRUD requests covering
 valid input, every validation error, 404 and 409, and `bench/parity-bench.sh`,
 which calls the benchmark endpoints. Each script replaces ids, timestamps and
 its run's random token, so two services' outputs can be compared line by
@@ -131,9 +139,9 @@ they show the language and its HTTP stack. Each one is in its own file under
 
 Every service generates the same numbers with the same xorshift32 generator
 and a fixed seed, so sort and search return identical results everywhere,
-and `./bm parity` checks them.
+and `bm parity` checks them.
 
-Run them with `./bm load` (see above). It uses ApacheBench (`ab`,
+Run them with `bm load` (see above). It uses ApacheBench (`ab`,
 preinstalled on macOS) with keep-alive, calls each service directly on the
 app port without the gateway, and reports each service process's resident
 memory after its tests.
@@ -141,7 +149,7 @@ memory after its tests.
 ## Results
 
 Measured on 2026-12-09 on an Apple M5 Pro (18 cores, 48 GB) under
-`encore run`. The load test (then `bench/load.sh`, now `./bm load`) ran one service at a time and one test at a
+`encore run`. The load test (then `bench/load.sh`, now `bm load`) ran one service at a time and one test at a
 time, each for **30 s** with 10 concurrent keep-alive connections, after 50
 warm-up requests. Bun and Node were measured together in a later run, after
 the TypeScript service was split into `users-bun` and `users-node`. No request failed. Each test made between about 20,000
@@ -280,7 +288,7 @@ I/O and no libraries: the language and its compiler or VM alone.
 
 At n=10,000, each request probably does only tens of microseconds of work in
 Rust or Go, so the proxy still weighs a lot for them.
-`./bm load -t cpu --cpu-n 100000` makes the test weigh the language more.
+`bm load -t cpu --cpu-n 100000` makes the test weigh the language more.
 
 ### 4. Sorting: `GET /sort?algo=merge|builtin`
 

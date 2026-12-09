@@ -15,12 +15,12 @@ function mainHelp(): string {
   return [
     "bm: run and benchmark the users-* services",
     "",
-    "Usage: ./bm <command> [flags]",
+    "Usage: bm <command> [flags]",
     "",
     "Commands:",
     ...commands.map((c) => `  ${c.id.padEnd(width)}  ${c.summary}`),
     "",
-    "Run `./bm <command> --help` (or `./bm help <command>`) for a command's flags and examples.",
+    "Run `bm <command> --help` (or `bm help <command>`) for a command's flags and examples.",
     "",
   ].join("\n");
 }

@@ -38,7 +38,7 @@ export const parity: Command = {
     const ref = all.find((s) => s.id === referenceId)!;
     const svcs = resolveServices(splitList(values.services as string[]), all).filter((s) => s !== ref);
     for (const s of [ref, ...svcs]) {
-      if (!(await answers(s))) throw new CliError(`${s.name} is not answering. Start the app with \`./bm up\` first.`);
+      if (!(await answers(s))) throw new CliError(`${s.name} is not answering. Start the app with \`bm up\` first.`);
     }
 
     const output = async (svc: Service, script: string): Promise<string> =>

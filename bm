@@ -1,3 +1,4 @@
 #!/usr/bin/env bash
 # Runs the bm CLI (cli/main.ts) with Node, which runs TypeScript directly.
-exec node --disable-warning=ExperimentalWarning "$(dirname "$0")/cli/main.ts" "$@"
+# Resolves symlinks, so a link on the PATH (see README) works from any folder.
+exec node --disable-warning=ExperimentalWarning "$(dirname "$(realpath "$0")")/cli/main.ts" "$@"

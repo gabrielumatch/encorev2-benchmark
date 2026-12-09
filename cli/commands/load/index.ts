@@ -99,7 +99,7 @@ export const load: Command = {
 
     await requireTools({ ab: "It ships with macOS; elsewhere install apache2-utils." });
     for (const svc of opts.services) {
-      if (!(await answers(svc))) throw new CliError(`${svc.name} is not answering. Start the app with \`./bm up\` first.`);
+      if (!(await answers(svc))) throw new CliError(`${svc.name} is not answering. Start the app with \`bm up\` first.`);
     }
 
     const json = Boolean(values.json);
