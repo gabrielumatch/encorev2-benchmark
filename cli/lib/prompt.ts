@@ -167,11 +167,13 @@ export interface ListOptions {
   footer?: string;
   // Whether backspace returns to the previous question (default true).
   back?: boolean;
+  // The option highlighted at first, such as the default.
+  cursor?: number;
 }
 
 async function list<T>(message: string | undefined, choices: Choice<T>[], multi: boolean, initial: boolean[], opts: ListOptions = {}): Promise<T[]> {
   const back = opts.back ?? true;
-  let s: ListState = { cursor: 0, selected: initial, multi, done: false, back };
+  let s: ListState = { cursor: opts.cursor ?? 0, selected: initial, multi, done: false, back };
   const paint = painter();
   const keys = () =>
     multi
@@ -181,7 +183,7 @@ async function list<T>(message: string | undefined, choices: Choice<T>[], multi:
   const draw = () => {
     const rows = choices.map((c, i) => {
       const on = i === s.cursor;
-      const num = `${i + 1}.`.padEnd(3);
+      const num = `${i + 1}.`.padEnd(String(choices.length).length + 2);
       const box = multi ? (s.selected[i] ? `${accent("◉")} ` : `${dim("◯")} `) : "";
       const label = c.label.padEnd(width);
       const left = on ? accent(`❯ ${num}`) + box + accent(bold(label)) : `  ${dim(num)}${box}${label}`;
@@ -221,6 +223,22 @@ export const select = <T>(message: string | undefined, choices: Choice<T>[], opt
 
 // initial: true selects everything; a list selects those values, such as
 // the answer given before going back.
+// duration asks how long each run lasts: a few common lengths, the default
+// highlighted, or any other number typed in.
+export async function duration(message: string, def: number, validate: (v: string) => string | undefined): Promise<string> {
+  const presets = [10, 30, 60, 120];
+  const other = -1;
+  const choice = await select(
+    message,
+    [
+      ...presets.map((n) => ({ label: `${n}s`, hint: n === def ? "default" : "", value: n })),
+      { label: "other…", hint: "type a number of seconds", value: other },
+    ],
+    { cursor: Math.max(0, presets.indexOf(def)) },
+  );
+  return choice === other ? input(message, String(def), validate) : String(choice);
+}
+
 export const multiselect = <T>(message: string, choices: Choice<T>[], initial: boolean | T[] = true): Promise<T[]> =>
   list(message, choices, true, choices.map((c) => (Array.isArray(initial) ? initial.includes(c.value) : initial)));
 

@@ -7,7 +7,8 @@ import { CliError, UsageError } from "../../lib/errors.ts";
 import { answers, directUrl } from "../../lib/http.ts";
 import { info } from "../../lib/log.ts";
 import { saveRun } from "../../lib/history.ts";
-import { input, multiselect, steps } from "../../lib/prompt.ts";
+import { stateDir } from "../../lib/paths.ts";
+import { duration, multiselect, steps } from "../../lib/prompt.ts";
 import { Progress } from "../../lib/progress.ts";
 import { rssMb } from "../../lib/rss.ts";
 import { discoverServices, resolveServices, splitList, type Service } from "../../lib/services.ts";
@@ -48,6 +49,28 @@ export function secondsProblem(v: string): string | undefined {
   } catch (err) {
     return (err as Error).message;
   }
+}
+
+// takeLoadLock makes sure only one load test runs at a time: two at once
+// share the CPU and skew each other's numbers. A lock left by a process that
+// no longer runs is taken over.
+export function takeLoadLock(file = join(stateDir, "load.lock")): Disposable {
+  mkdirSync(stateDir, { recursive: true });
+  try {
+    const pid = Number(readFileSync(file, "utf8"));
+    if (pid && pid !== process.pid) {
+      try {
+        process.kill(pid, 0);
+        throw new CliError(`another bm load is already running (pid ${pid}); two at once would skew each other's results. Wait for it or stop it.`);
+      } catch (err) {
+        if (err instanceof CliError) throw err; // the other process is alive
+      }
+    }
+  } catch (err) {
+    if (err instanceof CliError) throw err; // no lock file: free
+  }
+  writeFileSync(file, String(process.pid));
+  return { [Symbol.dispose]: () => rmSync(file, { force: true }) };
 }
 
 export function loadOptions(values: Record<string, unknown>): LoadOptions {
@@ -119,7 +142,7 @@ export const load: Command = {
         values.tests = picked.length === loadTests.length ? [] : [picked.join(",")];
       },
       async () => {
-        values.seconds = await input("Seconds per test", "30", secondsProblem);
+        values.seconds = await duration("Seconds per test", 30, secondsProblem);
       },
     ]);
   },
@@ -134,6 +157,7 @@ export const load: Command = {
     }
 
     await requireTools({ ab: "It ships with macOS; elsewhere install apache2-utils." });
+    using _lock = takeLoadLock();
     for (const svc of opts.services) {
       if (!(await answers(svc))) throw new CliError(`${svc.id} is not answering. Start the app with \`bm up\` first.`);
     }

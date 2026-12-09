@@ -153,3 +153,23 @@ test("backspace goes back, except where it is turned off (the main menu)", () =>
   assert.throws(() => listKey(s, { name: "backspace" }), Back);
   assert.deepEqual(listKey({ ...s, back: false }, { name: "backspace" }), { ...s, back: false });
 });
+
+import { takeLoadLock } from "../commands/load/index.ts";
+import { mkdtempSync, writeFileSync as writeFile, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as joinPath } from "node:path";
+import { CliError } from "../lib/errors.ts";
+
+test("only one load at a time; a stale lock is taken over and released", () => {
+  const file = joinPath(mkdtempSync(joinPath(tmpdir(), "bm-lock-")), "load.lock");
+  // A live process (this test runner's parent) holds it: refused.
+  writeFile(file, String(process.ppid));
+  assert.throws(() => takeLoadLock(file), CliError);
+  // A pid that no longer runs: taken over, then removed on dispose.
+  writeFile(file, "999999");
+  {
+    using _ = takeLoadLock(file);
+    assert.equal(existsSync(file), true);
+  }
+  assert.equal(existsSync(file), false);
+});

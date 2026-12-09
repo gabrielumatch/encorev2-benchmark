@@ -128,7 +128,7 @@ languages/node/node_modules/.bin/tsc -p cli
 
 ## Benchmark endpoints
 
-Each service also has five endpoints that skip bcrypt and the database, so
+Each service also has six endpoints that skip bcrypt and the database, so
 they show the language and its HTTP stack. Each one is in its own file under
 `bench/` in the service (`src/bench/` in Rust):
 
@@ -139,10 +139,13 @@ they show the language and its HTTP stack. Each one is in its own file under
 | `GET /<svc>/cpu?n=N`| Counts primes up to N (default 50000, max 1000000) by trial division | Raw CPU work |
 | `GET /<svc>/sort?n=N&algo=merge\|builtin` | Generates N numbers (default 10,000) and sorts them with a hand-written merge sort or the standard library's sort | Loops and array access, or the standard sort |
 | `GET /<svc>/search?algo=linear\|binary\|hash` | Looks values up: a linear scan, a hand-written binary search, or the standard hash set | Simple loops, branches, or the standard hash set |
+| `GET /<svc>/image?op=resize\|blur` | Builds a 320×240 RGB image from a formula, then resizes it to 200×150 (bilinear) or applies a 3×3 box blur, by hand with integer math | Tight loops over a byte array |
 
 Every service generates the same numbers with the same xorshift32 generator
-and a fixed seed, so sort and search return identical results everywhere,
-and `bm parity` checks them.
+and a fixed seed, and the same image pixels from the same formula, so sort,
+search and image return identical results everywhere. `bm parity` checks
+them; for image it compares a checksum and an FNV-1a hash of every output
+byte.
 
 Run them with `bm load` (see above). It uses ApacheBench (`ab`,
 preinstalled on macOS) with keep-alive, calls each service directly on the

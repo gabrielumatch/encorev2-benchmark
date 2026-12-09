@@ -9,7 +9,9 @@ import { helpText, parseConfig, toArgv, type Command } from "./lib/command.ts";
 import { CliError, UsageError } from "./lib/errors.ts";
 import { homedir } from "node:os";
 import { accent, bold, dim, error, info, step, visibleLength } from "./lib/log.ts";
-import { root } from "./lib/paths.ts";
+import { root, stateDir } from "./lib/paths.ts";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import { discoverServices } from "./lib/services.ts";
 import { loadTests } from "./lib/tests.ts";
 import { Back, Cancelled, eraseLines, interactive, releaseInput, select } from "./lib/prompt.ts";
@@ -133,13 +135,17 @@ async function menu(): Promise<number> {
   }
 }
 
-// Ctrl-C: stop the children (ab, scripts) and exit 130.
-process.on("SIGINT", () => {
-  for (const child of children) child.kill("SIGINT");
-  process.stderr.write("\r\x1b[2K");
-  info("cancelled");
-  process.exit(130);
-});
+// Ctrl-C or kill: stop the children (ab, scripts), release the load lock,
+// and exit 130 (143 for SIGTERM).
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const) {
+  process.on(signal, () => {
+    for (const child of children) child.kill("SIGINT");
+    rmSync(join(stateDir, "load.lock"), { force: true });
+    process.stderr.write("\r\x1b[2K\x1b[?25h");
+    info("cancelled");
+    process.exit(code);
+  });
+}
 
 try {
   process.exitCode = await main(process.argv.slice(2));

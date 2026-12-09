@@ -1,7 +1,7 @@
 import type { Command } from "../../lib/command.ts";
 import { UsageError } from "../../lib/errors.ts";
 import { latest, short } from "../../lib/history.ts";
-import { input, multiselect, select, steps } from "../../lib/prompt.ts";
+import { duration, multiselect, select, steps } from "../../lib/prompt.ts";
 import { discoverServices } from "../../lib/services.ts";
 import { loadTests } from "../../lib/tests.ts";
 import { load, secondsProblem } from "../load/index.ts";
@@ -38,7 +38,7 @@ export const rerun: Command = {
         values.services = picked.length === svcs.length ? [] : [picked.join(",")];
       },
       async () => {
-        values.seconds = await input("Seconds per run", "30", secondsProblem);
+        values.seconds = await duration("Seconds per run", 30, secondsProblem);
       },
     ]);
   },
