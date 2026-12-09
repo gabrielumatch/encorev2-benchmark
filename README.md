@@ -119,7 +119,7 @@ failure, 2 for bad flags and 130 after Ctrl-C.
 | `bm up` | Start the app (`encore run`) and the dashboard in the background; `--no-dashboard` skips the dashboard |
 | `bm down` | Stop the app and the dashboard |
 | `bm status` | Show which services answer (exit 1 if any is down) |
-| `bm load` | Load-test each service's own process with oha, one language and one test at a time (`--via app` goes through the app port instead); `--dry-run` prints the plan, `--no-save` skips the database |
+| `bm load` | Load-test each service's own process with oha, one test at a time in every language (`--via app` goes through the app port instead); `--dry-run` prints the plan, `--no-save` skips the database |
 | `bm rerun --test <test>` | Run one benchmark again |
 | `bm history` | Latest 30 s result of each test, per language |
 | `bm ui` | Open the dashboard in the browser, starting it if needed |

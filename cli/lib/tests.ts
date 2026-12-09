@@ -43,7 +43,7 @@ export const loadTests: LoadTest[] = [
     id: "crud:update",
     summary: "rename a user, no password (UPDATE, PATCH)",
     path: () => "users/{id}",
-    loadgen: { method: "PATCH", body: '{"username":"bm_upd_{w}_{flip}"}' },
+    loadgen: { method: "PATCH", body: '{"username":"bm_upd_{id}_{flip}"}' },
     crud: true,
   },
   {

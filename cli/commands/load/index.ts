@@ -105,12 +105,13 @@ export function loadOptions(values: Record<string, unknown>): LoadOptions {
   };
 }
 
-// plan lists every (service, test) run, one service at a time. addrs are the
-// services' process addresses, by name; without one, a service is reached
-// through the app port.
+// plan lists every (service, test) run, one test at a time in every
+// service, so each test's results come in together and compare early.
+// addrs are the services' process addresses, by name; without one, a
+// service is reached through the app port.
 export function plan(opts: LoadOptions, addrs: Record<string, string> = {}): { service: Service; test: LoadTest; url: string }[] {
-  return opts.services.flatMap((service) =>
-    opts.tests.map((test) => {
+  return opts.tests.flatMap((test) =>
+    opts.services.map((service) => {
       const addr = addrs[service.name];
       return { service, test, url: addr ? processUrl(service, addr, test.path(opts)) : directUrl(service, test.path(opts)) };
     }),
@@ -134,7 +135,7 @@ export function formatRow(r: LoadRow): string {
 
 export const load: Command = {
   id: "load",
-  summary: "Load-test the benchmark endpoints (oha), one service and one test at a time",
+  summary: "Load-test the benchmark endpoints (oha), one test at a time in every service",
   effect: "read-only",
   usage: "bm load [--services <list>] [--tests <list>] [--seconds <n>] [--json] [--out <file>]",
   flags: {
@@ -229,65 +230,77 @@ export const load: Command = {
       };
       if (!json) process.stdout.write(`${line(COLS)}\n`);
       try {
-        for (const svc of opts.services) {
-          const svcRuns = runs.filter((x) => x.service === svc);
-          // The CRUD tests share 100 seeded users; created ones are deleted
-          // by crud:delete, or after the service's tests.
-          const seeds = svcRuns.some((r) => r.test.crud) ? await seedUsers(svc) : [];
-          const seedFile = join(tmp, `seeds-${svc.name}.txt`);
-          writeFileSync(seedFile, seeds.slice(0, opts.concurrency).join("\n"));
-          const createdFile = join(tmp, `created-${svc.name}.txt`);
-          let created = false;
-          const createArgs = (t: LoadTest) => ["-body", t.loadgen!.body!.replace("{run}", runToken), "-ids-out", createdFile];
-          const createTest = loadTests.find((t) => t.id === "crud:create")!;
-          for (const r of svcRuns) {
-            const next = runs[runs.indexOf(r) + 1];
-            const url = r.url.replace("{id}", String(seeds[0] ?? ""));
-            let result: LoadResult | undefined;
-            try {
-              if (r.test.id === "crud:delete" && !created) {
-                // Nothing to delete yet: create the users first, unmeasured.
-                info(`${svc.id}: creating users for crud:delete first (not measured)`);
-                await runLoadgen("POST", directUrl(svc, createTest.path(opts)), createArgs(createTest));
-                created = true;
-              }
-              progress.start(`${svc.id} ${r.test.id}`, next && `${next.service.id} ${next.test.id}`);
-              live.start(runs.indexOf(r));
-              if (r.test.loadgen) {
-                const { method, body } = r.test.loadgen;
-                if (r.test.id === "crud:create") {
-                  result = await runLoadgen(method, r.url, createArgs(r.test));
-                  created = true;
-                } else if (r.test.id === "crud:delete") {
-                  result = await runLoadgen(method, r.url, ["-ids", createdFile, "-each"]);
-                  created = false;
-                } else {
-                  result = await runLoadgen(method, r.url, ["-ids", seedFile, ...(body ? ["-body", body] : [])]);
-                }
-              } else {
-                const post = r.test.post ? bodyFiles[r.test.post] : undefined;
-                await run("oha", warmupArgs({ requests: WARMUP_REQUESTS, concurrency: opts.concurrency, url, post }), { allowFail: true });
-                const oha = await run("oha", ohaArgs({ seconds: opts.seconds, concurrency: opts.concurrency, url, post }), { allowFail: true });
-                result = parseOha(oha.stdout || oha.stderr);
-              }
-            } catch (err) {
-              const error = (err as Error).message;
-              stepErrors.push({ service: svc.name, test: r.test.id, error });
-              live.fail(runs.indexOf(r), error);
-            } finally {
-              progress.finish();
-            }
-            if (!result) {
-              info(`${svc.id} ${r.test.id} failed: ${stepErrors.at(-1)?.error}`);
-              continue;
-            }
-            const row = { service: svc.name, test: r.test.id, ...result, rssMb: (await rssMb(svc)) ?? null };
-            rows.push(row);
-            live.finish(runs.indexOf(r), { rps: row.rps, p50: row.latencyMs.p50, p99: row.latencyMs.p99, failed: row.failed, rssMb: row.rssMb });
-            if (!json) process.stdout.write(`${formatRow(row)}\n`);
+        // Each service's CRUD state: 100 seeded users, shared by the CRUD
+        // tests, and the users crud:create made, which crud:delete deletes
+        // (or the cleanup after the last test).
+        interface Crud { seeds: number[]; seedFile: string; createdFile: string; created: boolean }
+        const crud = new Map<Service, Crud>();
+        const crudOf = async (svc: Service): Promise<Crud> => {
+          let c = crud.get(svc);
+          if (!c) {
+            const seeds = await seedUsers(svc);
+            const seedFile = join(tmp, `seeds-${svc.name}.txt`);
+            writeFileSync(seedFile, seeds.slice(0, opts.concurrency).join("\n"));
+            c = { seeds, seedFile, createdFile: join(tmp, `created-${svc.name}.txt`), created: false };
+            crud.set(svc, c);
           }
-          if (created) await runLoadgen("DELETE", directUrl(svc, "users/{id}"), ["-ids", createdFile, "-each"]);
-          // crud:update renamed ten seeds; the names do not matter, only the count.
+          return c;
+        };
+        const createTest = loadTests.find((t) => t.id === "crud:create")!;
+        const createArgs = (c: Crud) => ["-body", createTest.loadgen!.body!.replace("{run}", runToken), "-ids-out", c.createdFile];
+        for (const [i, r] of runs.entries()) {
+          const svc = r.service;
+          const next = runs[i + 1];
+          let result: LoadResult | undefined;
+          try {
+            const c = r.test.crud ? await crudOf(svc) : undefined;
+            // oha sends one URL, so {id} is the first seeded user; bm's client
+            // fills {id} in per request from its id file.
+            const url = r.test.loadgen ? r.url : r.url.replace("{id}", String(c?.seeds[0] ?? ""));
+            if (c && r.test.id === "crud:delete" && !c.created) {
+              // Nothing to delete yet: create the users first, unmeasured.
+              info(`${svc.id}: creating users for crud:delete first (not measured)`);
+              await runLoadgen("POST", directUrl(svc, createTest.path(opts)), createArgs(c));
+              c.created = true;
+            }
+            progress.start(`${svc.id} ${r.test.id}`, next && `${next.service.id} ${next.test.id}`);
+            live.start(i);
+            if (r.test.loadgen && c) {
+              const { method, body } = r.test.loadgen;
+              if (r.test.id === "crud:create") {
+                result = await runLoadgen(method, url, createArgs(c));
+                c.created = true;
+              } else if (r.test.id === "crud:delete") {
+                result = await runLoadgen(method, url, ["-ids", c.createdFile, "-each"]);
+                c.created = false;
+              } else {
+                result = await runLoadgen(method, url, ["-ids", c.seedFile, ...(body ? ["-body", body] : [])]);
+              }
+            } else {
+              const post = r.test.post ? bodyFiles[r.test.post] : undefined;
+              await run("oha", warmupArgs({ requests: WARMUP_REQUESTS, concurrency: opts.concurrency, url, post }), { allowFail: true });
+              const oha = await run("oha", ohaArgs({ seconds: opts.seconds, concurrency: opts.concurrency, url, post }), { allowFail: true });
+              result = parseOha(oha.stdout || oha.stderr);
+            }
+          } catch (err) {
+            const error = (err as Error).message;
+            stepErrors.push({ service: svc.name, test: r.test.id, error });
+            live.fail(i, error);
+          } finally {
+            progress.finish();
+          }
+          if (!result) {
+            info(`${svc.id} ${r.test.id} failed: ${stepErrors.at(-1)?.error}`);
+            continue;
+          }
+          const row = { service: svc.name, test: r.test.id, ...result, rssMb: (await rssMb(svc)) ?? null };
+          rows.push(row);
+          live.finish(i, { rps: row.rps, p50: row.latencyMs.p50, p99: row.latencyMs.p99, failed: row.failed, rssMb: row.rssMb });
+          if (!json) process.stdout.write(`${formatRow(row)}\n`);
+        }
+        // crud:update renamed ten seeds; the names do not matter, only the count.
+        for (const [svc, c] of crud) {
+          if (c.created) await runLoadgen("DELETE", directUrl(svc, "users/{id}"), ["-ids", c.createdFile, "-each"]);
         }
       } finally {
         progress.stop();

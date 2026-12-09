@@ -90,7 +90,7 @@ export function RunDialog({
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Run benchmark</DialogTitle>
-          <DialogDescription>One language and one test at a time, sent straight to each service's process with oha at concurrency 10. Results are stored in results/bench.db.</DialogDescription>
+          <DialogDescription>One test at a time, in every language before the next test, sent straight to each service's process with oha at concurrency 10. Results are stored in results/bench.db.</DialogDescription>
         </DialogHeader>
 
         <section className="space-y-2">

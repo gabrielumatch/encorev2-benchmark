@@ -42,13 +42,13 @@ test("positiveInt rejects zero, negatives, fractions and text", () => {
   }
 });
 
-test("plan runs one service at a time, with the cpu n in the URL", () => {
+test("plan runs one test at a time in every service, with the cpu n in the URL", () => {
   const opts = loadOptions({ services: ["rust,go"], tests: ["cpu", "ping"], seconds: "5", concurrency: "10", "cpu-n": "500" });
   assert.deepEqual(
     plan(opts).map((r) => `${r.service.id} ${r.test.id}`),
-    ["rust ping", "rust cpu", "go ping", "go cpu"],
+    ["rust ping", "go ping", "rust cpu", "go cpu"],
   );
-  assert.match(plan(opts)[1]!.url, /\/users-rust\/users-rust\/cpu\?n=500$/);
+  assert.match(plan(opts)[2]!.url, /\/users-rust\/users-rust\/cpu\?n=500$/);
 });
 
 test("ohaArgs runs for a time limit in JSON, POSTing a body file", () => {
