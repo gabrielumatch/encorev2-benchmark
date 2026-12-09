@@ -145,3 +145,11 @@ test("summary lists the latest req/s per service, fastest first", () => {
   assert.equal(summary("cpu", [m("users-go", 21835.4, "2026-12-08T10:00:00Z"), m("users-rust", 38496, "2026-12-09T10:00:00Z")]),
     "rust 38,496 · go 21,835 req/s (2026-12-09)");
 });
+
+import { Back } from "../lib/prompt.ts";
+
+test("backspace goes back, except where it is turned off (the main menu)", () => {
+  const s: ListState = { cursor: 0, selected: [true], multi: true, done: false, back: true };
+  assert.throws(() => listKey(s, { name: "backspace" }), Back);
+  assert.deepEqual(listKey({ ...s, back: false }, { name: "backspace" }), { ...s, back: false });
+});

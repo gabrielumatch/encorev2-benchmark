@@ -8,6 +8,11 @@ export class Cancelled extends Error {
   override name = "Cancelled";
 }
 
+// Back: the user pressed backspace to return to the previous question.
+export class Back extends Error {
+  override name = "Back";
+}
+
 export interface Choice<T> {
   label: string;
   hint?: string;
@@ -30,12 +35,15 @@ export interface ListState {
   selected: boolean[];
   multi: boolean;
   done: boolean;
+  // Whether backspace goes back; off for the main menu.
+  back?: boolean;
 }
 
 export function listKey(s: ListState, key: Key): ListState {
   const n = s.selected.length;
   if (key.ctrl && key.name === "c") throw new Cancelled();
   if (key.name === "escape" || key.name === "q") throw new Cancelled();
+  if (key.name === "backspace" && s.back) throw new Back();
   switch (key.name) {
     case "up":
     case "k":
@@ -93,27 +101,59 @@ function readKeys(onKey: (key: Key) => boolean): Promise<void> {
   });
 }
 
-// Redraws a block of lines in place.
+// Redraws a block of lines in place; clear() erases it.
 function painter() {
   let lines = 0;
-  return (text: string) => {
+  const clear = () => {
     if (lines > 0) process.stderr.write(`\x1b[${lines}A\x1b[0J`);
-    process.stderr.write(`${text}\n`);
-    lines = text.split("\n").length;
+    lines = 0;
   };
+  return Object.assign(
+    (text: string) => {
+      clear();
+      process.stderr.write(`${text}\n`);
+      lines = text.split("\n").length;
+    },
+    { clear },
+  );
+}
+
+// eraseLines removes lines already printed above the cursor, such as the
+// summary of a question the user goes back to.
+export function eraseLines(n: number): void {
+  if (n > 0 && process.stderr.isTTY) process.stderr.write(`\x1b[${n}A\x1b[0J`);
+}
+
+// steps runs questions in order. Backspace on one returns to the previous
+// one, erasing its answer; on the first it throws Back to the caller.
+export async function steps(questions: (() => Promise<void>)[]): Promise<void> {
+  let i = 0;
+  while (i < questions.length) {
+    try {
+      await questions[i]!();
+      i++;
+    } catch (err) {
+      if (!(err instanceof Back) || i === 0) throw err;
+      i--;
+      eraseLines(1);
+    }
+  }
 }
 
 export interface ListOptions {
   // A status line under the options, as in Claude Code's footer.
   footer?: string;
+  // Whether backspace returns to the previous question (default true).
+  back?: boolean;
 }
 
 async function list<T>(message: string | undefined, choices: Choice<T>[], multi: boolean, initial: boolean[], opts: ListOptions = {}): Promise<T[]> {
-  let s: ListState = { cursor: 0, selected: initial, multi, done: false };
+  const back = opts.back ?? true;
+  let s: ListState = { cursor: 0, selected: initial, multi, done: false, back };
   const paint = painter();
   const keys = multi
-    ? "↑/↓ to move · space to toggle · a for all · enter to confirm · esc to cancel"
-    : "↑/↓ or 1–9 to choose · enter to select · esc to cancel";
+    ? `↑/↓ to move · space to toggle · a for all · enter to confirm${back ? " · ⌫ back" : ""} · esc to cancel`
+    : `↑/↓ or 1–9 to choose · enter to select${back ? " · ⌫ back" : ""} · esc to ${back ? "cancel" : "quit"}`;
   const width = Math.max(...choices.map((c) => c.label.length));
   const draw = () => {
     const rows = choices.map((c, i) => {
@@ -131,7 +171,8 @@ async function list<T>(message: string | undefined, choices: Choice<T>[], multi:
     paint([...(message ? [` ${bold(message)}`, ""] : []), ...rows, "", bottom].join("\n"));
   };
   draw();
-  await readKeys((key) => {
+  try {
+    await readKeys((key) => {
     const digit = Number(key.sequence);
     if (Number.isInteger(digit) && digit >= 1 && digit <= choices.length) {
       if (multi) s = listKey({ ...s, cursor: digit - 1 }, { name: "space" });
@@ -141,7 +182,11 @@ async function list<T>(message: string | undefined, choices: Choice<T>[], multi:
     }
     if (!s.done) draw();
     return s.done;
-  });
+    });
+  } catch (err) {
+    paint.clear();
+    throw err;
+  }
   const picked = multi ? choices.filter((_, i) => s.selected[i]) : [choices[s.cursor]!];
   paint(` ${accent("⏺")} ${message ? `${message} ` : ""}${bold(picked.map((c) => c.label.trim()).join(", "))}`);
   return picked.map((c) => c.value);
@@ -150,8 +195,10 @@ async function list<T>(message: string | undefined, choices: Choice<T>[], multi:
 export const select = <T>(message: string | undefined, choices: Choice<T>[], opts?: ListOptions): Promise<T> =>
   list(message, choices, false, choices.map(() => false), opts).then((v) => v[0]!);
 
-export const multiselect = <T>(message: string, choices: Choice<T>[], initial = true): Promise<T[]> =>
-  list(message, choices, true, choices.map(() => initial));
+// initial: true selects everything; a list selects those values, such as
+// the answer given before going back.
+export const multiselect = <T>(message: string, choices: Choice<T>[], initial: boolean | T[] = true): Promise<T[]> =>
+  list(message, choices, true, choices.map((c) => (Array.isArray(initial) ? initial.includes(c.value) : initial)));
 
 // input reads a line; enter alone keeps the default. validate returns an
 // error message, or undefined when the value is fine.
@@ -160,15 +207,21 @@ export async function input(message: string, def: string, validate: (v: string) 
   let value = "";
   let problem: string | undefined;
   const draw = () =>
-    paint(` ${bold(message)} ${dim(`(enter for ${def})`)}\n ${accent("❯")} ${value}${problem ? `\n   ${problem}` : ""}`);
+    paint(` ${bold(message)} ${dim(`(enter for ${def} · ⌫ on empty to go back)`)}\n ${accent("❯")} ${value}${problem ? `\n   ${problem}` : ""}`);
   draw();
   await readKeys((key) => {
-    if (key.ctrl && key.name === "c") throw new Cancelled();
-    if (key.name === "escape") throw new Cancelled();
+    if ((key.ctrl && key.name === "c") || key.name === "escape") {
+      paint.clear();
+      throw new Cancelled();
+    }
     if (key.name === "return") {
       problem = validate(value || def);
       if (!problem) return true;
     } else if (key.name === "backspace") {
+      if (value === "") {
+        paint.clear();
+        throw new Back();
+      }
       value = value.slice(0, -1);
       problem = undefined;
     } else if (key.sequence && key.sequence.length === 1 && !key.ctrl && key.sequence >= " ") {

@@ -12,7 +12,7 @@ import { accent, bold, dim, error, info, step, visibleLength } from "./lib/log.t
 import { root } from "./lib/paths.ts";
 import { discoverServices } from "./lib/services.ts";
 import { loadTests } from "./lib/tests.ts";
-import { Cancelled, interactive, select } from "./lib/prompt.ts";
+import { Back, Cancelled, eraseLines, interactive, select } from "./lib/prompt.ts";
 import { allUp, appState, statusLine } from "./lib/state.ts";
 import { up } from "./commands/up/index.ts";
 import { children } from "./lib/spawn.ts";
@@ -88,16 +88,16 @@ function banner(): string {
 // back until the user quits. A failed command is reported and the menu stays.
 async function menu(): Promise<number> {
   const quit = Symbol("quit");
+  process.stderr.write(banner());
   for (;;) {
     const state = await appState();
-    process.stderr.write(banner());
     const entries = commands.filter((c) => c.menu && (c.menu.show?.(state) ?? true));
     let cmd: Command | typeof quit;
     try {
       cmd = await select(
         undefined,
         [...entries.map((c) => ({ label: c.menu!.label, value: c as Command | typeof quit })), { label: "Quit", value: quit }],
-        { footer: statusLine(state) },
+        { footer: statusLine(state), back: false },
       );
     } catch (err) {
       if (err instanceof Cancelled) return 0;
@@ -114,6 +114,11 @@ async function menu(): Promise<number> {
       step(`bm ${toArgv(cmd, values).join(" ")}`);
       await cmd.run(values);
     } catch (err) {
+      // Back from the first question: erase the menu's answer and show it again.
+      if (err instanceof Back) {
+        eraseLines(1);
+        continue;
+      }
       if (err instanceof Cancelled) continue;
       if (!(err instanceof CliError || err instanceof UsageError)) throw err;
       error(err.message);

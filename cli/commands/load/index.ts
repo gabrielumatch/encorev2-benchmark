@@ -7,7 +7,7 @@ import { CliError, UsageError } from "../../lib/errors.ts";
 import { answers, directUrl } from "../../lib/http.ts";
 import { info } from "../../lib/log.ts";
 import { saveRun } from "../../lib/history.ts";
-import { input, multiselect } from "../../lib/prompt.ts";
+import { input, multiselect, steps } from "../../lib/prompt.ts";
 import { Progress } from "../../lib/progress.ts";
 import { rssMb } from "../../lib/rss.ts";
 import { discoverServices, resolveServices, splitList, type Service } from "../../lib/services.ts";
@@ -36,6 +36,16 @@ export function positiveInt(name: string, raw: unknown, max: number): number {
     throw new UsageError(`--${name} must be an integer from 1 to ${max}, got "${s}"`);
   }
   return Number(s);
+}
+
+// secondsProblem validates the seconds prompt: an error message, or undefined.
+export function secondsProblem(v: string): string | undefined {
+  try {
+    positiveInt("seconds", v, 3600);
+    return undefined;
+  } catch (err) {
+    return (err as Error).message;
+  }
 }
 
 export function loadOptions(values: Record<string, unknown>): LoadOptions {
@@ -92,19 +102,23 @@ export const load: Command = {
   menu: { label: "Run benchmarks", needsApp: true },
   async prompt(values) {
     const all = discoverServices();
-    const services = await multiselect("Services", all.map((s) => ({ label: s.id, hint: s.name, value: s.id })));
-    const tests = await multiselect("Tests", loadTests.map((t) => ({ label: t.id, hint: t.summary, value: t.id })));
-    // Everything selected is the default, so the shown command stays short.
-    values.services = services.length === all.length ? [] : [services.join(",")];
-    values.tests = tests.length === loadTests.length ? [] : [tests.join(",")];
-    values.seconds = await input("Seconds per test", String(values.seconds), (v) => {
-      try {
-        positiveInt("seconds", v, 3600);
-        return undefined;
-      } catch (err) {
-        return (err as Error).message;
-      }
-    });
+    // Answers so far, so going back shows them again.
+    let svcPick: string[] | undefined;
+    let testPick: string[] | undefined;
+    await steps([
+      async () => {
+        const picked = (svcPick = await multiselect("Services", all.map((s) => ({ label: s.id, hint: s.name, value: s.id })), svcPick ?? true));
+        // Everything selected is the default, so the shown command stays short.
+        values.services = picked.length === all.length ? [] : [picked.join(",")];
+      },
+      async () => {
+        const picked = (testPick = await multiselect("Tests", loadTests.map((t) => ({ label: t.id, hint: t.summary, value: t.id })), testPick ?? true));
+        values.tests = picked.length === loadTests.length ? [] : [picked.join(",")];
+      },
+      async () => {
+        values.seconds = await input("Seconds per test", "30", secondsProblem);
+      },
+    ]);
   },
   async run(values) {
     const opts = loadOptions(values);
@@ -131,7 +145,8 @@ export const load: Command = {
     try {
       for (const svc of opts.services) {
         for (const r of runs.filter((x) => x.service === svc)) {
-          progress.start(`${svc.name} ${r.test.id}`);
+          const next = runs[runs.indexOf(r) + 1];
+          progress.start(`${svc.name} ${r.test.id}`, next && `${next.service.name} ${next.test.id}`);
           await run("ab", ["-k", "-q", "-n", String(WARMUP_REQUESTS), "-c", String(opts.concurrency), r.url], { allowFail: true });
           const ab = await run("ab", abArgs({ seconds: opts.seconds, concurrency: opts.concurrency, csvPath, url: r.url }), { allowFail: true });
           progress.finish();

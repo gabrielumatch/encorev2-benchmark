@@ -4,7 +4,7 @@ import { CliError } from "../../lib/errors.ts";
 import { answers } from "../../lib/http.ts";
 import { step } from "../../lib/log.ts";
 import { root } from "../../lib/paths.ts";
-import { multiselect } from "../../lib/prompt.ts";
+import { multiselect, steps } from "../../lib/prompt.ts";
 import { discoverServices, referenceId, resolveServices, splitList, type Service } from "../../lib/services.ts";
 import { run } from "../../lib/spawn.ts";
 
@@ -37,8 +37,12 @@ export const parity: Command = {
   menu: { label: "Verify all languages answer the same", needsApp: true },
   async prompt(values) {
     const all = discoverServices().filter((s) => s.id !== referenceId);
-    const picked = await multiselect("Services to compare with users-go", all.map((s) => ({ label: s.id, hint: s.name, value: s.id })));
-    values.services = picked.length === all.length ? [] : [picked.join(",")];
+    await steps([
+      async () => {
+        const picked = await multiselect("Services to compare with users-go", all.map((s) => ({ label: s.id, hint: s.name, value: s.id })));
+        values.services = picked.length === all.length ? [] : [picked.join(",")];
+      },
+    ]);
   },
   async run(values) {
     const all = discoverServices();
