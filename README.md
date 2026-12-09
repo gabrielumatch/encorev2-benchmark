@@ -10,38 +10,54 @@ dashboard shows them.
 
 ## Results at a glance
 
-Requests per second, latest 30 s run of each test, on an Apple M5 Pro (18
-cores) under `encore run`, with 10 keep-alive connections. Higher is better;
-the best of each row is in bold.
+Requests per second, run 19 (30 s per test), on an Apple M5 Pro (18 cores)
+under `encore run` with Encore 2.0.6, sent straight to each service's
+process with 10 keep-alive connections. Higher is better; the best of each
+row is in bold.
 
 | req/s | Rust | Go | Bun | Node | Python |
 |---|---:|---:|---:|---:|---:|
-| `ping` | **58,964** | 32,276 | 41,196 | 27,361 | 20,799 |
-| `json` | **17,109** | 6,307 | 5,685 | 4,346 | 1,415 |
-| `cpu` | **38,496** | 21,835 | 12,185 | 7,574 | 653 |
-| `sort:merge` | **17,303** | 9,721 | 2,191 | 1,513 | 144 |
-| `sort:builtin` | **31,964** | 10,345 | 835 | 742 | 453 |
-| `search:linear` | **20,774** | 13,951 | 2,995 | 3,369 | 118 |
-| `search:binary` | **12,337** | 6,554 | 1,168 | 1,004 | 76 |
-| `search:hash` | **6,079** | 3,489 | 488 | 328 | 45 |
-| `image:resize` | **10,318** <sub>image crate</sub> | 4,833 <sub>x/image/draw</sub> | 2,387 <sub>Bun.Image</sub> | 1,225 <sub>sharp</sub> | 44 <sub>Pillow</sub> |
-| `image:blur` | **9,654** | 2,507 | 425 | 494 | 5 |
+| `ping` | **103,425** | 42,066 | 60,674 | 34,008 | 27,161 |
+| `json` | **22,444** | 9,590 | 7,378 | 5,615 | 1,649 |
+| `parse` | **18,456** <sub>serde_json</sub> | 4,963 <sub>encoding/json</sub> | 5,375 <sub>JSON.parse + checks</sub> | 3,767 <sub>JSON.parse + checks</sub> | 1,144 <sub>pydantic</sub> |
+| `cpu` | **70,934** | 27,694 | 17,628 | 10,620 | 726 |
+| `regex` | **23,409** <sub>regex crate</sub> | 1,083 <sub>regexp</sub> | 3,824 <sub>RegExp</sub> | 2,460 <sub>RegExp</sub> | 540 <sub>re</sub> |
+| `sort:merge` | **19,640** | 11,898 | 2,165 | 1,562 | 148 |
+| `sort:builtin` | **43,167** | 13,973 | 854 | 742 | 447 |
+| `search:linear` | **26,762** | 14,894 | 2,938 | 3,510 | 116 |
+| `search:binary` | **13,826** | 8,256 | 1,087 | 1,213 | 94 |
+| `search:hash` | **6,715** | 3,615 | 491 | 337 | 45 |
+| `image:resize` | **11,618** <sub>image crate</sub> | 5,437 <sub>x/image/draw</sub> | 2,483 <sub>Bun.Image</sub> | 1,373 <sub>sharp</sub> | 45 <sub>Pillow</sub> |
+| `image:blur` | **11,282** | 2,594 | 457 | 515 | 5 |
+| `crud:create` | **225** | 204 | **225** | 79 | 204 |
+| `crud:read` | **46,774** | 18,414 | 25,775 | 16,515 | 7,435 |
+| `crud:list` | **28,350** | 10,466 | 3,044 | 2,425 | 447 |
+| `crud:update` | **24,878** | 10,810 | 13,980 | 11,192 | 6,173 |
+| `crud:delete` | **35,138** | 16,999 | 20,154 | 15,073 | 10,427 |
 
-- **Rust is the fastest on every test**, by 1.4× (`ping`) to 3.9× (`blur`)
-  over the runner-up. Go comes second on everything except `ping`.
+- **Rust is the fastest on every test**, by 1.65× (`sort:merge`) to 6.1×
+  (`regex`) over the runner-up; only `crud:create`, which is bcrypt, ties.
+- **Bun beats Go on HTTP**: `ping`, `parse`, `regex`, and the CRUD reads,
+  updates and deletes, on one thread against Go's 18 cores. Go's `regexp`
+  is not compiled to machine code, and Bun's JIT-compiled `RegExp` does
+  3.5× its requests.
+- **Go is second wherever the work per request grows**: `json`, `cpu`,
+  sorting, searching, images and `crud:list`.
 - **Bun beats Node on HTTP and JSON**, but **Node wins the tight loops**
-  (`search:linear`, `image:blur`): there V8's optimizing compiler makes
-  faster code than JavaScriptCore.
-- **Go and Rust use every core**; Bun, Node and Python run JavaScript or
-  Python on one thread, which widens the gap as the work per request grows.
-- **Python** keeps a third of Rust's pace on `ping`, but on the CPU-bound
-  tests its interpreted loops make it 60× (`cpu`) to 2,000× (`blur`) slower.
-- **A library is not always faster than hand-written code**: on a small
-  image, `sharp` pays a libvips pipeline per call and loses to Node's own
-  resize; `Bun.Image` wins despite its BMP-in, PNG-out round trip.
+  (`search:linear`, `search:binary`, `image:blur`): there V8's optimizing
+  compiler makes faster code than JavaScriptCore.
+- **Python** keeps a quarter of Rust's pace on `ping`, but on the CPU-bound
+  tests its interpreted loops make it 98× (`cpu`) to 2,000× (`blur`) slower.
+- **`crud:create` is bcrypt**: about 44 ms per request in every language,
+  except Node, whose `bcrypt` package hashes 4 at a time on libuv's thread
+  pool.
+- **Go stalls on Postgres under load**: about once every 30 s, every query
+  waits 1.7 s or more for Encore's runtime (2.0.4 and 2.0.6). That is Go's
+  1.7 s `max` in the CRUD tests; Rust and Bun, on the same runtime, never
+  stall.
 
-Every table, the latency percentiles, memory, startup, bcrypt, and why each
-result comes out this way: **[docs/results.md](docs/results.md)**.
+Every table, the latency percentiles, memory, startup, and why each result
+comes out this way: **[docs/results.md](docs/results.md)**.
 
 ## Quick start
 
