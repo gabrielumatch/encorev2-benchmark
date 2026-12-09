@@ -153,18 +153,23 @@ Every service has the same endpoints, one per benchmark:
 
 | Test | Endpoint | What it does |
 |---|---|---|
-| CRUD | `GET`, `POST`, `PATCH`, `DELETE /<svc>/users…` | Creates, reads, updates and deletes users in Postgres, with bcrypt passwords and the same validation everywhere ([contract](docs/crud.md)) |
 | `ping` | `GET /<svc>/ping` | Returns `{"ok":true}`: the HTTP stack alone |
 | `json` | `GET /<svc>/json` | Builds and serializes 1,000 objects (~87 KB) |
+| `parse` | `POST /<svc>/parse` | Decodes a 106 KB JSON array into typed, checked items, the language's usual way |
 | `cpu` | `GET /<svc>/cpu?n=10000` | Counts primes by trial division |
+| `regex` | `GET /<svc>/regex` | Finds e-mails and timestamps in 100 KB of log text with the standard regex engine |
 | `sort:merge`, `sort:builtin` | `GET /<svc>/sort?algo=…` | Sorts 10,000 numbers by hand or with the standard library |
 | `search:linear`, `search:binary`, `search:hash` | `GET /<svc>/search?algo=…` | Linear scan, hand-written binary search, standard hash set |
 | `image:resize`, `image:blur` | `GET /<svc>/image?op=…` | Resizes a 320×240 image with the language's usual library, or blurs it by hand |
+| `crud:create`, `crud:read`, `crud:list`, `crud:update`, `crud:delete` | `/<svc>/users…` | Creates (with a bcrypt hash), reads, lists, renames and deletes users in Postgres, with the same validation everywhere ([contract](docs/crud.md)) |
 
 Every language generates the same numbers and pixels from the same seed and
-formula, so the results are identical and `bm parity` compares them. The
-CRUD results so far were measured by hand ([docs/results.md](docs/results.md#9-crud-write-with-bcrypt-patch-usersid-with-a-password));
-it is not in `bm load` yet.
+formula, so the results are identical and `bm parity` compares them. For
+the CRUD tests, `bm load` keeps the same 100 users in every language's
+database, and deletes the ones `crud:create` makes. ApacheBench sends the
+same request over and over, so the writes (`crud:create`, `crud:update`,
+`crud:delete`) use bm's own load client instead (`cli/loadgen`, in Go),
+with the same connections and timing.
 
 `encore run` is dev mode, with tracing on for every request and a single
 Python process: compare the languages with each other, not with production

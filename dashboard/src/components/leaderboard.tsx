@@ -68,7 +68,10 @@ export function Leaderboard({
                       className={cn("rounded-md px-2 py-1.5 text-right tabular-nums", alpha > 0.55 ? "text-white" : "text-foreground")}
                       style={{ background: s === null ? undefined : `rgb(var(--heat) / ${alpha.toFixed(2)})` }}
                     >
-                      <div className="font-medium">{fmt(vals[i], metric)}</div>
+                      <div className="flex items-center justify-end gap-1.5 font-medium">
+                        {r?.live && <span className="size-1.5 animate-pulse rounded-full bg-emerald-400" title="from the run in progress" />}
+                        {fmt(vals[i], metric)}
+                      </div>
                       <div className={cn("text-xs", alpha > 0.55 ? "text-white/80" : "text-muted-foreground")}>
                         {s === null ? "" : s === 1 ? "best" : s < 0.01 ? "<1%" : `${Math.round(s * 100)}%`}
                       </div>

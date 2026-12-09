@@ -12,7 +12,7 @@ import { RunsTable } from "@/components/runs-table";
 import { TestDetail } from "@/components/test-detail";
 import { LANGS, LANG_LABEL, METRICS, TESTS, TEST_SUMMARY, type Metric } from "@/lib/catalog";
 import type { Result, Run } from "@/lib/data";
-import { latestBy } from "@/lib/latest";
+import { latestBy, withLive } from "@/lib/latest";
 import { useStatus } from "@/lib/use-status";
 import { useUrlState } from "@/lib/url-state";
 import { cn } from "cn";
@@ -57,10 +57,10 @@ export function Dashboard({ runs, results }: { runs: Run[]; results: Result[] })
   const tabParam = url.get("tab");
   const tab = tabParam === "runs" || tabParam === "results" ? tabParam : "overview";
   const [dismissed, setDismissed] = useState<string | null>(null);
-  const latest = latestBy(results, seconds);
   const { status, refresh } = useStatus();
   const last = runs.at(-1);
   const live = status?.live && status.live.startedAt !== dismissed ? status.live : null;
+  const latest = withLive(latestBy(results, seconds), status?.live, seconds);
 
   return (
     <div className="min-h-screen">

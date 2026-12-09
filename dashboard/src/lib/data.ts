@@ -33,6 +33,8 @@ export interface Result {
   p99: number | null;
   max: number | null;
   rssMb: number | null;
+  // A result of the load test still running, not stored yet.
+  live?: boolean;
 }
 
 export function loadData(): { runs: Run[]; results: Result[] } {

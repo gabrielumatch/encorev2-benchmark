@@ -181,6 +181,9 @@ export const load: Command = {
 
     const json = Boolean(values.json);
     const rows: LoadRow[] = [];
+    // A step that fails (the service stops answering, ab gives up) is
+    // reported and skipped; the other steps still run and are stored.
+    const stepErrors: { service: string; test: string; error: string }[] = [];
     const lang = (s: Service) => s.name.replace(/^users-/, "");
     const live = new LiveStatus(runs.map((r) => ({ lang: lang(r.service), test: r.test.id })), opts.seconds, opts.concurrency);
     try {
@@ -216,7 +219,7 @@ export const load: Command = {
           for (const r of svcRuns) {
             const next = runs[runs.indexOf(r) + 1];
             const url = r.url.replace("{id}", String(seeds[0] ?? ""));
-            let result: AbResult;
+            let result: AbResult | undefined;
             try {
               if (r.test.id === "crud:delete" && !created) {
                 // Nothing to delete yet: create the users first, unmeasured.
@@ -245,13 +248,19 @@ export const load: Command = {
                 result = parseAb(ab.stdout + ab.stderr, readFileSync(csvPath, "utf8"));
               }
             } catch (err) {
-              throw new CliError(`${svc.id} ${r.test.id}: ${(err as Error).message}`);
+              const error = (err as Error).message;
+              stepErrors.push({ service: svc.name, test: r.test.id, error });
+              live.fail(runs.indexOf(r), error);
             } finally {
               progress.finish();
             }
+            if (!result) {
+              info(`${svc.id} ${r.test.id} failed: ${stepErrors.at(-1)?.error}`);
+              continue;
+            }
             const row = { service: svc.name, test: r.test.id, ...result, rssMb: (await rssMb(svc)) ?? null };
             rows.push(row);
-            live.finish(runs.indexOf(r), { rps: row.rps, p99: row.latencyMs.p99, failed: row.failed });
+            live.finish(runs.indexOf(r), { rps: row.rps, p50: row.latencyMs.p50, p99: row.latencyMs.p99, failed: row.failed, rssMb: row.rssMb });
             if (!json) process.stdout.write(`${formatRow(row)}\n`);
           }
           if (created) await runLoadgen("DELETE", directUrl(svc, "users/{id}"), ["-ids", createdFile, "-each"]);
@@ -263,14 +272,15 @@ export const load: Command = {
       }
 
       const doc = {
-        ok: rows.every((r) => r.failed === 0),
+        ok: rows.every((r) => r.failed === 0) && stepErrors.length === 0,
         measuredAt: new Date().toISOString(),
         config: { seconds: opts.seconds, concurrency: opts.concurrency, cpuN: opts.cpuN },
         results: rows,
+        errors: stepErrors,
       };
       if (json) process.stdout.write(`${JSON.stringify(doc, null, 2)}\n`);
       let runId: number | undefined;
-      if (!values["no-save"]) {
+      if (!values["no-save"] && rows.length > 0) {
         const git = await gitState();
         const id = (runId = saveRun(
           { measuredAt: doc.measuredAt, ...git, seconds: opts.seconds, concurrency: opts.concurrency, cpuN: opts.cpuN, machine: machine() },
@@ -284,6 +294,10 @@ export const load: Command = {
         mkdirSync(dirname(out), { recursive: true });
         writeFileSync(out, `${JSON.stringify(doc, null, 2)}\n`);
         info(`results written to ${out}`);
+      }
+      if (stepErrors.length > 0) {
+        info(`${stepErrors.length} step${stepErrors.length === 1 ? "" : "s"} failed and ${stepErrors.length === 1 ? "was" : "were"} not stored: ${stepErrors.map((e) => `${e.service.replace(/^users-/, "")} ${e.test}`).join(", ")}`);
+        return 1;
       }
       if (!doc.ok) {
         info("some requests failed; see the fail column");

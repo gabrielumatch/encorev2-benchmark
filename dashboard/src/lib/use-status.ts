@@ -6,11 +6,14 @@ import { useRouter } from "next/navigation";
 export interface LiveStep {
   lang: string;
   test: string;
-  status: "pending" | "running" | "done";
+  status: "pending" | "running" | "done" | "failed";
+  error?: string;
   startedAt?: string;
   rps?: number;
+  p50?: number;
   p99?: number;
   failed?: number;
+  rssMb?: number | null;
 }
 
 export interface LiveState {

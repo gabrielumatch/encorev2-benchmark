@@ -10,11 +10,14 @@ export const liveFile = join(stateDir, "load-progress.json");
 export interface LiveStep {
   lang: string;
   test: string;
-  status: "pending" | "running" | "done";
+  status: "pending" | "running" | "done" | "failed";
+  error?: string;
   startedAt?: string;
   rps?: number;
+  p50?: number;
   p99?: number;
   failed?: number;
+  rssMb?: number | null;
 }
 
 export interface LiveState {
@@ -51,8 +54,13 @@ export class LiveStatus {
     this.write();
   }
 
-  finish(i: number, r: { rps: number; p99: number; failed: number }): void {
+  finish(i: number, r: { rps: number; p50: number; p99: number; failed: number; rssMb: number | null }): void {
     Object.assign(this.state.steps[i]!, { status: "done", ...r });
+    this.write();
+  }
+
+  fail(i: number, error: string): void {
+    Object.assign(this.state.steps[i]!, { status: "failed", error });
     this.write();
   }
 

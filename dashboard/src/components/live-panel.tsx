@@ -19,7 +19,7 @@ export function LivePanel({ live, onDismiss }: { live: LiveState; onDismiss: () 
   const running = live.status === "running";
   const now = useNow(running);
   const perStep = live.seconds + 1; // ab's run plus the warm-up
-  const done = live.steps.filter((s) => s.status === "done").length;
+  const done = live.steps.filter((s) => s.status === "done" || s.status === "failed").length;
   const current = live.steps.find((s) => s.status === "running");
   const elapsed = current?.startedAt ? (now - Date.parse(current.startedAt)) / 1000 : 0;
   const fraction = (done + (current ? Math.min(1, elapsed / perStep) : 0)) / live.steps.length;
@@ -91,7 +91,9 @@ export function LivePanel({ live, onDismiss }: { live: LiveState; onDismiss: () 
               key={i}
               className={cn("flex items-center gap-2 rounded-md px-2 py-1.5", s.status === "running" && "bg-muted", s.status === "pending" && "text-muted-foreground")}
             >
-              {s.status === "done" ? (
+              {s.status === "failed" ? (
+                <X className="size-3.5 text-destructive" />
+              ) : s.status === "done" ? (
                 <Check className="size-3.5 text-emerald-400" />
               ) : s.status === "running" && running ? (
                 <Loader2 className="size-3.5 animate-spin" />
@@ -101,7 +103,11 @@ export function LivePanel({ live, onDismiss }: { live: LiveState; onDismiss: () 
               <LangName lang={s.lang} />
               <span className="truncate">{s.test}</span>
               <span className="ml-auto tabular-nums">
-                {s.status === "done" ? (
+                {s.status === "failed" ? (
+                  <span className="text-destructive" title={s.error}>
+                    failed
+                  </span>
+                ) : s.status === "done" ? (
                   <>
                     {fmt(s.rps, "rps")} <span className="text-muted-foreground">req/s</span>
                     {s.failed ? <span className="text-destructive"> · {s.failed} failed</span> : null}
