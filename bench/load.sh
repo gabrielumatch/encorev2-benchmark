@@ -33,7 +33,7 @@ rss_mb() {
   esac
   # The Bun, Node and Python commands are generic: check the working directory.
   if [[ -n $pid && $svc != users-go && $svc != users-rust ]]; then
-    lsof -a -d cwd -p "$pid" -Fn 2>/dev/null | grep -q "^n$root/$svc\$" || pid=""
+    lsof -a -d cwd -p "$pid" -Fn 2>/dev/null | grep -q "^n$root/languages/${svc#users-}\$" || pid=""
   fi
   [[ -n $pid ]] && ps -o rss= -p "$pid" | awk '{printf "%.0f", $1/1024}' || echo "?"
 }

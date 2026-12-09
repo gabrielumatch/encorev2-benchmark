@@ -4,13 +4,16 @@ The same users CRUD in five services: one per Encore language, with
 TypeScript on both Bun and Node. Each runs on the usual framework for its
 language or runtime, and each has its own Postgres database:
 
-| Service            | Language   | Server                 | Database           |
-|--------------------|------------|------------------------|--------------------|
-| `users-go`         | Go         | `net/http` (ServeMux)  | `users_go`         |
-| `users-bun`        | TypeScript | `Bun.serve` (Bun)      | `users_bun`        |
-| `users-node`       | TypeScript | `node:http` (Node)     | `users_node`       |
-| `users-python`     | Python     | FastAPI                | `users_python`     |
-| `users-rust`       | Rust       | Axum                   | `users_rust`       |
+| Service        | Folder              | Language   | Server                 | Database        |
+|----------------|---------------------|------------|------------------------|-----------------|
+| `users-go`     | `languages/go`      | Go         | `net/http` (ServeMux)  | `users_go`      |
+| `users-bun`    | `languages/bun`     | TypeScript | `Bun.serve` (Bun)      | `users_bun`     |
+| `users-node`   | `languages/node`    | TypeScript | `node:http` (Node)     | `users_node`    |
+| `users-python` | `languages/python`  | Python     | FastAPI                | `users_python`  |
+| `users-rust`   | `languages/rust`    | Rust       | Axum                   | `users_rust`    |
+
+The service name (`users-go`) is what URLs and databases use, and the folder
+is only where its code lives.
 
 Every service is exposed through the `api` gateway (`gateway/`).
 
@@ -327,6 +330,6 @@ every request. Use its numbers to compare the services with each other, not as
 production figures. Production builds come from `encore build` (`dist`, `oci`
 or `docker`).
 
-`encore run` builds Rust with Cargo's `dev` profile, so `users-rust/Cargo.toml`
+`encore run` builds Rust with Cargo's `dev` profile, so `languages/rust/Cargo.toml`
 sets `opt-level = 3` for it. Without that setting, a debug build made
 `PATCH {"password"}` take about 170 ms instead of about 46 ms.
