@@ -146,8 +146,8 @@ and `bm parity` checks them.
 
 Run them with `bm load` (see above). It uses ApacheBench (`ab`,
 preinstalled on macOS) with keep-alive, calls each service directly on the
-app port without the gateway, and reports each service process's resident
-memory after its tests.
+app port without the gateway. Its `mem` column is the resident memory of the
+service process right after each test; it is a measurement, not a test.
 
 ## Results
 

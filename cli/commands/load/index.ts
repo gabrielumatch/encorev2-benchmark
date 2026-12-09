@@ -27,6 +27,8 @@ export interface LoadOptions {
 export interface LoadRow extends AbResult {
   service: string;
   test: string;
+  // Resident memory of the service process right after this test, in MB.
+  rssMb: number | null;
 }
 
 // positiveInt validates a numeric flag before anything runs.
@@ -66,8 +68,8 @@ export function plan(opts: LoadOptions): { service: Service; test: LoadTest; url
 }
 
 const num = (n: number, digits = 2): string => (Number.isFinite(n) ? n.toFixed(digits) : "?");
-const COLS = ["service", "test", "req/s", "min", "avg", "p50", "p75", "p90", "p95", "p99", "max", "fail"];
-const WIDTHS = [14, 15, 9, 7, 7, 7, 7, 7, 7, 7, 8, 5];
+const COLS = ["lang", "test", "req/s", "min", "avg", "p50", "p75", "p90", "p95", "p99", "max", "fail", "mem"];
+const WIDTHS = [8, 15, 9, 7, 7, 7, 7, 7, 7, 7, 8, 5, 8];
 const line = (cells: string[]): string =>
   cells.map((c, i) => (i < 2 ? c.padEnd(WIDTHS[i]!) : c.padStart(WIDTHS[i]!))).join(" ");
 
@@ -76,6 +78,7 @@ export function formatRow(r: LoadRow): string {
   return line([
     r.service.replace(/^users-/, ""), r.test, num(r.rps, 0), num(l.min), num(l.avg), num(l.p50), num(l.p75),
     num(l.p90), num(l.p95), num(l.p99), num(l.max), String(r.failed),
+    r.rssMb === null ? "?" : `${r.rssMb} MB`,
   ]);
 }
 
@@ -137,7 +140,6 @@ export const load: Command = {
 
     const json = Boolean(values.json);
     const rows: LoadRow[] = [];
-    const memory: { service: string; rssMb: number | null }[] = [];
     const progress = new Progress(runs.length, perRun);
     const tmp = mkdtempSync(join(tmpdir(), "bm-load-"));
     const csvPath = join(tmp, "percentiles.csv");
@@ -156,13 +158,10 @@ export const load: Command = {
           } catch (err) {
             throw new CliError(`${svc.id} ${r.test.id}: ${(err as Error).message}`);
           }
-          const row = { service: svc.name, test: r.test.id, ...result };
+          const row = { service: svc.name, test: r.test.id, ...result, rssMb: (await rssMb(svc)) ?? null };
           rows.push(row);
           if (!json) process.stdout.write(`${formatRow(row)}\n`);
         }
-        const rss = await rssMb(svc);
-        memory.push({ service: svc.name, rssMb: rss ?? null });
-        if (!json) process.stdout.write(`${line([svc.id, "rss", rss === undefined ? "?" : `${rss} MB`])}\n`);
       }
     } finally {
       progress.stop();
@@ -174,7 +173,6 @@ export const load: Command = {
       measuredAt: new Date().toISOString(),
       config: { seconds: opts.seconds, concurrency: opts.concurrency, cpuN: opts.cpuN },
       results: rows,
-      memory,
     };
     const saved = saveRun(doc);
     if (json) process.stdout.write(`${JSON.stringify(doc, null, 2)}\n`);
