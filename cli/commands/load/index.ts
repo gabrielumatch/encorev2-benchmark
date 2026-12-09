@@ -1,13 +1,14 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { abArgs, parseAb, type AbResult } from "../../lib/ab.ts";
 import type { Command } from "../../lib/command.ts";
 import { CliError, UsageError } from "../../lib/errors.ts";
 import { answers, directUrl } from "../../lib/http.ts";
 import { info } from "../../lib/log.ts";
-import { saveRun } from "../../lib/history.ts";
-import { stateDir } from "../../lib/paths.ts";
+import { dbPath, machine, saveRun } from "../../lib/db.ts";
+import { implFor } from "../../lib/impl.ts";
+import { root, stateDir } from "../../lib/paths.ts";
 import { duration, multiselect, steps } from "../../lib/prompt.ts";
 import { Progress } from "../../lib/progress.ts";
 import { rssMb } from "../../lib/rss.ts";
@@ -49,6 +50,15 @@ export function secondsProblem(v: string): string | undefined {
   } catch (err) {
     return (err as Error).message;
   }
+}
+
+// gitState is the commit the services ran, and whether it had uncommitted
+// changes, so each stored run says which code it measured.
+async function gitState(): Promise<{ gitSha: string | null; gitDirty: boolean }> {
+  const sha = await run("git", ["rev-parse", "--short", "HEAD"], { cwd: root, allowFail: true });
+  if (sha.code !== 0) return { gitSha: null, gitDirty: false };
+  const status = await run("git", ["status", "--porcelain", "--", "languages"], { cwd: root, allowFail: true });
+  return { gitSha: sha.stdout.trim(), gitDirty: status.stdout.trim() !== "" };
 }
 
 // takeLoadLock makes sure only one load test runs at a time: two at once
@@ -119,6 +129,7 @@ export const load: Command = {
     json: { type: "boolean", description: "Print one JSON document on stdout instead of the table" },
     out: { type: "string", description: "Also write the JSON results to this file" },
     "dry-run": { type: "boolean", description: "Print the plan without running it" },
+    "no-save": { type: "boolean", description: "Do not store the results in results/bench.db (for quick checks)" },
   },
   examples: [
     "bm load --tests sort,search",
@@ -198,9 +209,15 @@ export const load: Command = {
       config: { seconds: opts.seconds, concurrency: opts.concurrency, cpuN: opts.cpuN },
       results: rows,
     };
-    const saved = saveRun(doc);
     if (json) process.stdout.write(`${JSON.stringify(doc, null, 2)}\n`);
-    else info(`saved to ${saved}`);
+    if (!values["no-save"]) {
+      const git = await gitState();
+      const id = saveRun(
+        { measuredAt: doc.measuredAt, ...git, seconds: opts.seconds, concurrency: opts.concurrency, cpuN: opts.cpuN, machine: machine() },
+        rows.map((r) => ({ ...r, lang: r.service.replace(/^users-/, ""), impl: implFor(r.test, r.service.replace(/^users-/, "")) })),
+      );
+      info(`saved as run ${id} in ${relative(process.cwd(), dbPath) || dbPath}`);
+    }
     if (values.out) {
       const out = resolve(String(values.out));
       mkdirSync(dirname(out), { recursive: true });

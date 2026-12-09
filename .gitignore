@@ -6,3 +6,6 @@ secrets.user.toml
 secrets.test.user.toml
 *.user.config.*
 .bench/
+results/*-journal
+results/*-wal
+results/*-shm

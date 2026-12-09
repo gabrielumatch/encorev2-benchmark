@@ -6,8 +6,9 @@ import { parity } from "./parity/index.ts";
 import { rerun } from "./rerun/index.ts";
 import { services } from "./services/index.ts";
 import { status } from "./status/index.ts";
+import { ui } from "./ui/index.ts";
 import { up } from "./up/index.ts";
 
 // Every command the CLI has, in the order help and the menu list them. A
 // command that is not here does not exist.
-export const commands: Command[] = [up, rerun, load, history, parity, services, status, down];
+export const commands: Command[] = [up, rerun, load, history, ui, parity, services, status, down];

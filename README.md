@@ -81,9 +81,10 @@ failure, 2 for bad flags and 130 after Ctrl-C.
 | `bm up` | Start `encore run` in the background and wait until every service answers |
 | `bm status` | Show which services answer (exit 1 if any is down) |
 | `bm parity` | Check that every language returns the same statuses and bodies as `users-go` |
-| `bm load` | Load-test the benchmark endpoints with ApacheBench; every run is saved in `.bench/results/` |
+| `bm load` | Load-test the benchmark endpoints with ApacheBench; every run is stored in `results/bench.db` (`--no-save` for quick checks) |
 | `bm rerun --test <test>` | Run one benchmark again |
-| `bm history` | Table of the latest saved result of each benchmark, per service |
+| `bm history` | Table of the latest 30 s result of each benchmark, per language |
+| `bm ui` | Open the results dashboard (`dashboard/`, Next.js) at http://localhost:3100 |
 | `bm down` | Stop the `encore run` session (database data is kept) |
 
 ```sh
@@ -103,6 +104,23 @@ ln -sf "$PWD/bm" /opt/homebrew/bin/bm   # or ~/.local/bin, from the repo root
 ```
 
 Without the link, use `./bm` from the repo root.
+
+### Results database
+
+Every `bm load` run is stored in `results/bench.db`, a SQLite file committed
+with the repo, so the history travels with the code. Each run records when it
+ran, the commit (and whether `languages/` had uncommitted changes), the test
+length, the concurrency and the machine. Each result records the language,
+the test, what did the work (`hand`, or a library such as `Bun.Image`), req/s,
+every latency percentile and the service's memory.
+
+```sh
+sqlite3 results/bench.db "SELECT lang, test, impl, round(rps) FROM results JOIN runs ON runs.id = run_id WHERE seconds = 30 ORDER BY test, rps DESC"
+```
+
+`bm history` and the dashboard rank only 30 s runs, so a quick 2 s check
+never stands in for a measurement. The runs from before the database were
+imported from their JSON files (`runs.imported_from`), without a commit.
 
 Services can be named by folder (`go`) or by service name (`users-go`), in a
 comma list or as repeated flags. `bm <command> --help` lists each
@@ -419,7 +437,60 @@ work ran on the same machine. Its slowest requests, 148 to 417 ms, most
 likely come from that rather than from Rust: its p99 stays under 2.4 ms in
 every test.
 
-### 6. Memory: process RSS after the load
+### 6. Images: `GET /image?op=resize|blur`
+
+A 320×240 RGB image, built from a formula on every request, then resized to
+200×150 with each language's usual library, or blurred with a hand-written
+3×3 box blur. Measured on 2026-12-09 (run 15 in `results/bench.db`), 30 s at
+concurrency 10, nothing else running.
+
+**Resize, with the language's library**
+
+| Service | Library | req/s | % of fastest | min | p50 | p99 | max |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Rust | `image` crate | 10,318 | 100% | 0.65 | 0.95 | 1.38 | 5.04 |
+| Go | `x/image/draw` | 4,833 | 47% | 0.95 | 2.00 | 3.23 | 18.21 |
+| Bun | `Bun.Image` | 2,387 | 23% | 1.47 | 3.66 | 8.95 | 37.25 |
+| Node | `sharp` | 1,225 | 12% | 1.66 | 8.07 | 10.76 | 15.39 |
+| Python | Pillow | 44 | 0.4% | 24.94 | 207.89 | 334.57 | 354.13 |
+
+**Blur, hand-written in every language**
+
+| Service | req/s | % of fastest | min | p50 | p99 | max |
+|---|---:|---:|---:|---:|---:|---:|
+| Rust | 9,654 | 100% | 0.71 | 1.02 | 1.57 | 23.87 |
+| Go | 2,507 | 26% | 2.98 | 3.92 | 5.14 | 11.39 |
+| Node | 494 | 5% | 2.26 | 18.39 | 38.87 | 53.52 |
+| Bun | 425 | 4% | 2.82 | 21.07 | 45.46 | 133.93 |
+| Python | 5 | 0.05% | 216.94 | 2,197.59 | 2,249.83 | 2,249.83 |
+
+**What it measures.** `blur` is about 2 million additions over a byte array
+per request: the language and its compiler alone. `resize` is what a service
+would really write: build the pixels, then call the ecosystem's image
+library.
+
+**Why these results.**
+
+- **Blur:** Rust compiles the nine reads per byte to tight native code and
+  removes most bounds checks; it is 3.9 times Go. Node beats Bun here for the
+  same reason as in `search:linear`: in this kind of tight loop over a typed
+  array, V8's optimizing compiler produces faster code than JavaScriptCore's.
+  Running the same function 1,000 times without HTTP: Node 1.63 ms, Bun
+  1.84 ms. Python interprets about 2 million loop iterations per request, so
+  each request takes more than 2 s.
+- **Resize:** this image is small, so a library's fixed cost per call
+  matters as much as its resampling speed. Rust's and Go's libraries run in
+  the request's own thread, with nothing to set up. `sharp` sets up a libvips
+  pipeline and hands the work to libvips's thread pool on every call; for a
+  200×150 output that costs more than the arithmetic. In 10 s runs, Node's
+  hand-written resize did about 2,150 req/s, against 1,225 with `sharp`.
+  `Bun.Image` also works on another thread and adds a BMP-in, PNG-out round
+  trip, yet it did 2,387 req/s, against about 1,730 for Bun's hand-written
+  resize: its native resize is fast enough to pay for the detour. Python
+  spends most of each request building the 230,400 source bytes in
+  interpreted Python (about 35 ms); Pillow's resize itself is quick.
+
+### 7. Memory: process RSS after the load
 
 | Service | RSS after the latest 30 s run | vs best | Range over all runs |
 |---|---:|---:|---:|
@@ -446,7 +517,7 @@ and 460 MB after the sort and search tests, which allocate far more. V8 lets its
 a major collection, which is also why Node had the slowest single request
 (237 ms) in `json`.
 
-### 7. Startup: build done to ready, from the `encore run` log
+### 8. Startup: build done to ready, from the `encore run` log
 
 | Service | Startup | vs best |
 |---|---:|---:|
@@ -468,7 +539,7 @@ the binary, so these numbers mostly measure Encore's dev tooling. The
 compiled binaries start faster than this when run directly, and their build
 time (about 1.5 s for Go and 5.6 s for Rust, incremental) is not included.
 
-### 8. CRUD write with bcrypt: `PATCH /users/{id}` with a password
+### 9. CRUD write with bcrypt: `PATCH /users/{id}` with a password
 
 Five sequential requests with `bcrypt_cost = 10`:
 

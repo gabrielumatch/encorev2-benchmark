@@ -90,7 +90,7 @@ const bm = (...args: string[]) =>
 
 test("--help exits 0 for the CLI and every command", () => {
   assert.equal(bm("--help").status, 0);
-  for (const id of ["services", "up", "status", "parity", "load", "down", "rerun", "history"]) {
+  for (const id of ["services", "up", "status", "parity", "load", "down", "rerun", "history", "ui"]) {
     assert.equal(bm(id, "--help").status, 0, id);
     assert.equal(bm("help", id).status, 0, id);
   }
@@ -136,13 +136,13 @@ test("toArgv gives the flags for the values, skipping defaults", () => {
     ["load", "--tests", "sort", "--seconds", "5", "--json"]);
 });
 
-import { summary, type Measurement } from "../lib/history.ts";
+import { summary } from "../lib/history.ts";
+import type { Latest } from "../lib/db.ts";
 
-test("summary lists the latest req/s per service, fastest first", () => {
-  const m = (service: string, rps: number, at: string): Measurement =>
-    ({ service, test: "cpu", rps, failed: 0, latencyMs: {} as never, measuredAt: at, seconds: 30 });
+test("summary lists the latest req/s per language, fastest first", () => {
+  const m = (lang: string, rps: number, at: string): Latest => ({ lang, test: "cpu", impl: "hand", rps, measuredAt: at, seconds: 30 });
   assert.equal(summary("cpu", []), "never run");
-  assert.equal(summary("cpu", [m("users-go", 21835.4, "2026-12-08T10:00:00Z"), m("users-rust", 38496, "2026-12-09T10:00:00Z")]),
+  assert.equal(summary("cpu", [m("go", 21835.4, "2026-12-08T10:00:00Z"), m("rust", 38496, "2026-12-09T10:00:00Z")]),
     "rust 38,496 · go 21,835 req/s (2026-12-09)");
 });
 
@@ -172,4 +172,18 @@ test("only one load at a time; a stale lock is taken over and released", () => {
     assert.equal(existsSync(file), true);
   }
   assert.equal(existsSync(file), false);
+});
+
+import { saveRun, latest as latestRuns } from "../lib/db.ts";
+
+test("the database stores runs and returns the latest 30 s result per test and language", () => {
+  const path = joinPath(mkdtempSync(joinPath(tmpdir(), "bm-db-")), "bench.db");
+  const lat = { min: 0.1, avg: 0.3, p50: 0.3, p75: 0.4, p90: 0.5, p95: 0.6, p99: 0.7, max: 2 };
+  const row = (lang: string, rps: number) => ({ service: `users-${lang}`, lang, test: "ping", impl: "hand", requests: 100, rps, failed: 0, latencyMs: lat, rssMb: 50 });
+  const meta = (at: string, seconds: number) => ({ measuredAt: at, gitSha: "abc", gitDirty: false, seconds, concurrency: 10, cpuN: 10000, machine: "test" });
+  saveRun(meta("2026-12-09T10:00:00Z", 30), [row("go", 100), row("rust", 200)], path);
+  saveRun(meta("2026-12-09T11:00:00Z", 30), [row("go", 150)], path);
+  saveRun(meta("2026-12-09T12:00:00Z", 2), [row("go", 999)], path); // a smoke run: ignored
+  const got = latestRuns(30, path).map((r) => `${r.lang} ${r.rps}`).sort();
+  assert.deepEqual(got, ["go 150", "rust 200"]);
 });
