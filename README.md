@@ -139,7 +139,7 @@ they show the language and its HTTP stack. Each one is in its own file under
 | `GET /<svc>/cpu?n=N`| Counts primes up to N (default 50000, max 1000000) by trial division | Raw CPU work |
 | `GET /<svc>/sort?n=N&algo=merge\|builtin` | Generates N numbers (default 10,000) and sorts them with a hand-written merge sort or the standard library's sort | Loops and array access, or the standard sort |
 | `GET /<svc>/search?algo=linear\|binary\|hash` | Looks values up: a linear scan, a hand-written binary search, or the standard hash set | Simple loops, branches, or the standard hash set |
-| `GET /<svc>/image?op=resize\|blur` | Builds a 320×240 RGB image from a formula, then resizes it to 200×150 (bilinear) or applies a 3×3 box blur, by hand with integer math. Bun resizes with its built-in `Bun.Image` instead (see below) | Tight loops over a byte array |
+| `GET /<svc>/image?op=resize\|blur` | Builds a 320×240 RGB image from a formula, then resizes it to 200×150 (bilinear) with each language's usual image library, or applies a 3×3 box blur by hand with integer math | resize: the ecosystem's image library; blur: tight loops over a byte array |
 
 Every service generates the same numbers with the same xorshift32 generator
 and a fixed seed, and the same image pixels from the same formula, so sort,
@@ -147,13 +147,23 @@ search and image return identical results everywhere. `bm parity` checks
 them; for image it compares a checksum and an FNV-1a hash of every output
 byte.
 
-One exception: Bun resizes with `Bun.Image`, its built-in native image
-pipeline (SIMD code on worker threads), because that is what a Bun service
-would use. It takes and returns encoded images, so the service passes the
-pixels in as an uncompressed BMP and reads them back from a PNG with
-compression 0. It rounds differently from the hand-written resize (its
-checksum is 0.4% off), so `bm parity` compares resize by size only. Blur stays
-hand-written in Bun too: `Bun.Image` has none.
+`resize` uses the image library a service in that language would use, all
+with their bilinear filter:
+
+| Service | Library | Runs on |
+|---|---|---|
+| Go | `golang.org/x/image/draw` (`BiLinear`) | the request's goroutine |
+| Bun | `Bun.Image`, built in | Bun's worker threads |
+| Node | `sharp` (libvips) | libvips's thread pool |
+| Python | Pillow | a worker thread (`asyncio.to_thread`); Pillow releases the GIL |
+| Rust | `image` crate (`imageops::resize`, `Triangle`) | the request's task |
+
+Each library rounds differently, so `bm parity` compares resize by size only.
+Only Bun pays an extra round trip: `Bun.Image` takes and returns encoded
+images, so the service passes the pixels in as an uncompressed BMP and reads
+them back from a PNG with compression 0. `blur` stays hand-written
+everywhere, the same algorithm in every language, and is compared byte for
+byte.
 
 Run them with `bm load` (see above). It uses ApacheBench (`ab`,
 preinstalled on macOS) with keep-alive, calls each service directly on the

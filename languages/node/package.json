@@ -9,7 +9,8 @@
   },
   "dependencies": {
     "@encore.dev/sdk": "2.0.4",
-    "bcrypt": "^6.0.0"
+    "bcrypt": "^6.0.0",
+    "sharp": "^0.34.5"
   },
   "devDependencies": {
     "@types/bcrypt": "^6.0.0",

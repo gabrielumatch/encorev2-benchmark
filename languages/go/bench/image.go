@@ -1,6 +1,11 @@
 package bench
 
-import "net/http"
+import (
+	"image"
+	"net/http"
+
+	"golang.org/x/image/draw"
+)
 
 // The source image: 320×240 RGB, 3 bytes per pixel, from a fixed formula, so
 // every service builds the same pixels without a file or a library.
@@ -23,11 +28,13 @@ type imageResult struct {
 }
 
 // Image answers GET /users-go/image?op=resize|blur (default resize). It builds
-// the source image and processes it with integer arithmetic written by hand,
-// the same in every service:
+// the source image and processes it:
 //
-//   - resize: bilinear scaling to 200×150, with 8-bit fixed-point weights.
-//   - blur: a 3×3 box blur over the whole image, edges clamped.
+//   - resize: bilinear scaling to 200×150 with golang.org/x/image/draw, the
+//     package a Go service would use. Its rounding differs from the
+//     hand-written resize, so its checksum and hash do too.
+//   - blur: a 3×3 box blur over the whole image, edges clamped, by hand with
+//     integer arithmetic as in every service.
 //
 // checksum is the sum of the output bytes, hash their FNV-1a (32-bit).
 func Image(w http.ResponseWriter, r *http.Request) {
@@ -41,7 +48,7 @@ func Image(w http.ResponseWriter, r *http.Request) {
 	width, height := srcW, srcH
 	switch op {
 	case "resize":
-		out = resize(src, resizeW, resizeH)
+		out = resizeNative(src, resizeW, resizeH)
 		width, height = resizeW, resizeH
 	case "blur":
 		out = boxBlur(src)
@@ -70,6 +77,24 @@ func sourceImage() []byte {
 	return src
 }
 
+// resizeNative scales with draw.BiLinear. The package has no RGB image type,
+// so the pixels go through *image.RGBA (its fast path) and back to RGB.
+func resizeNative(src []byte, w2, h2 int) []byte {
+	in := image.NewRGBA(image.Rect(0, 0, srcW, srcH))
+	for i, j := 0, 0; i < len(src); i, j = i+3, j+4 {
+		in.Pix[j], in.Pix[j+1], in.Pix[j+2], in.Pix[j+3] = src[i], src[i+1], src[i+2], 255
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, w2, h2))
+	draw.BiLinear.Scale(dst, dst.Bounds(), in, in.Bounds(), draw.Src, nil)
+	out := make([]byte, w2*h2*3)
+	for i, j := 0, 0; i < len(out); i, j = i+3, j+4 {
+		out[i], out[i+1], out[i+2] = dst.Pix[j], dst.Pix[j+1], dst.Pix[j+2]
+	}
+	return out
+}
+
+// resize is the hand-written bilinear resize, kept to compare with
+// resizeNative, which the endpoint uses.
 func resize(src []byte, w2, h2 int) []byte {
 	out := make([]byte, w2*h2*3)
 	for dy := 0; dy < h2; dy++ {

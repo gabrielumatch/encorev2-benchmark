@@ -1,3 +1,5 @@
+use ::image::imageops::{self, FilterType};
+use ::image::{ImageBuffer, Rgb};
 use axum::extract::RawQuery;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -26,18 +28,21 @@ struct ImageResult<'a> {
 }
 
 /// GET /users-rust/image?op=resize|blur (default resize) builds the source
-/// image and processes it with integer arithmetic written by hand, the same
-/// in every service:
+/// image and processes it:
 ///
-/// - resize: bilinear scaling to 200×150, with 8-bit fixed-point weights.
-/// - blur: a 3×3 box blur over the whole image, edges clamped.
+/// - resize: bilinear scaling to 200×150 with the `image` crate
+///   (`imageops::resize`, `FilterType::Triangle`), the crate a Rust service
+///   would use. Its rounding differs from the hand-written resize, so its
+///   checksum and hash do too.
+/// - blur: a 3×3 box blur over the whole image, edges clamped, by hand with
+///   integer arithmetic as in every service.
 ///
 /// checksum is the sum of the output bytes, hash their FNV-1a (32-bit).
 pub async fn image(RawQuery(query): RawQuery) -> Response {
     let op = param(query.as_deref(), "op").unwrap_or("resize");
     let src = source_image();
     let (out, width, height) = match op {
-        "resize" => (resize(&src, RESIZE_W, RESIZE_H), RESIZE_W, RESIZE_H),
+        "resize" => (resize_native(src, RESIZE_W, RESIZE_H), RESIZE_W, RESIZE_H),
         "blur" => (box_blur(&src), SRC_W, SRC_H),
         _ => return (StatusCode::BAD_REQUEST, Json(json!({ "error": MSG_OP }))).into_response(),
     };
@@ -70,6 +75,16 @@ fn source_image() -> Vec<u8> {
     src
 }
 
+/// Scales raw RGB pixels with the crate's bilinear (Triangle) filter.
+fn resize_native(src: Vec<u8>, w2: usize, h2: usize) -> Vec<u8> {
+    let img: ImageBuffer<Rgb<u8>, Vec<u8>> =
+        ImageBuffer::from_raw(SRC_W as u32, SRC_H as u32, src).expect("source size matches");
+    imageops::resize(&img, w2 as u32, h2 as u32, FilterType::Triangle).into_raw()
+}
+
+/// The hand-written bilinear resize, kept to compare with `resize_native`,
+/// which the endpoint uses.
+#[allow(dead_code)]
 fn resize(src: &[u8], w2: usize, h2: usize) -> Vec<u8> {
     let mut out = vec![0u8; w2 * h2 * 3];
     for dy in 0..h2 {

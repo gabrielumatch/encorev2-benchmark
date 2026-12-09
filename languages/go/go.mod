@@ -4,6 +4,7 @@ go 1.27.4
 
 require (
 	golang.org/x/crypto v0.60.0
+	golang.org/x/image v0.49.0
 	sdk.encore.dev/v2 v2.0.4
 )
 

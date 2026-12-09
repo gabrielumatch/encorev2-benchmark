@@ -1,5 +1,8 @@
+import asyncio
+
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
+from PIL import Image
 
 # The source image: 320×240 RGB, 3 bytes per pixel, from a fixed formula, so
 # every service builds the same pixels without a file or a library.
@@ -12,11 +15,14 @@ MSG_OP = "op must be resize or blur"
 
 async def image(request: Request) -> Response:
     """GET /users-python/image?op=resize|blur (default resize) builds the
-    source image and processes it with integer arithmetic written by hand,
-    the same in every service:
+    source image and processes it:
 
-    - resize: bilinear scaling to 200×150, with 8-bit fixed-point weights.
-    - blur: a 3×3 box blur over the whole image, edges clamped.
+    - resize: bilinear scaling to 200×150 with Pillow (native code, which
+      releases the GIL), in a worker thread so the event loop stays free.
+      Its rounding differs from the hand-written resize, so its checksum and
+      hash do too.
+    - blur: a 3×3 box blur over the whole image, edges clamped, by hand with
+      integer arithmetic as in every service.
 
     checksum is the sum of the output bytes, hash their FNV-1a (32-bit).
     """
@@ -24,7 +30,10 @@ async def image(request: Request) -> Response:
     if op not in ("resize", "blur"):
         return JSONResponse({"error": MSG_OP}, status_code=400)
     src = source_image()
-    out = resize(src, RESIZE_W, RESIZE_H) if op == "resize" else box_blur(src)
+    if op == "resize":
+        out = await asyncio.to_thread(resize_native, src, RESIZE_W, RESIZE_H)
+    else:
+        out = box_blur(src)
     h = 2166136261
     for b in out:
         h = ((h ^ b) * 16777619) & 0xFFFFFFFF
@@ -48,7 +57,15 @@ def source_image() -> bytearray:
     return src
 
 
+def resize_native(src: bytearray, w2: int, h2: int) -> bytes:
+    """Resizes raw RGB pixels with Pillow's bilinear filter."""
+    img = Image.frombytes("RGB", (SRC_W, SRC_H), bytes(src))
+    return img.resize((w2, h2), Image.Resampling.BILINEAR).tobytes()
+
+
 def resize(src: bytearray, w2: int, h2: int) -> bytearray:
+    """The hand-written bilinear resize, kept to compare with Pillow; the
+    endpoint uses resize_native."""
     out = bytearray(w2 * h2 * 3)
     for dy in range(h2):
         sy = dy * (SRC_H - 1) * 256 // (h2 - 1)

@@ -12,6 +12,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 tracing = "0.1"
+image = { version = "0.25.10", default-features = false }
 
 # `encore run` builds the dev profile. Optimize it so the benchmark compares
 # release-grade code with the other languages, not a debug build.

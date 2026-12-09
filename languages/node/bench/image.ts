@@ -1,4 +1,5 @@
 import type { ServerResponse } from "node:http";
+import sharp from "sharp";
 import { sendJSON } from "./respond.ts";
 
 // The source image: 320×240 RGB, 3 bytes per pixel, from a fixed formula, so
@@ -10,16 +11,19 @@ const resizeH = 150;
 const msgOp = "op must be resize or blur";
 
 // GET /users-node/image?op=resize|blur (default resize) builds the source image
-// and processes it with integer arithmetic written by hand, the same in every
-// service:
-//   - resize: bilinear scaling to 200×150, with 8-bit fixed-point weights.
-//   - blur: a 3×3 box blur over the whole image, edges clamped.
+// and processes it:
+//   - resize: bilinear scaling to 200×150 with sharp (libvips, native code on
+//     its own thread pool), the library a Node service would use. Its
+//     rounding differs from the hand-written resize, so its checksum and hash
+//     do too.
+//   - blur: a 3×3 box blur over the whole image, edges clamped, by hand with
+//     integer arithmetic as in every service.
 // checksum is the sum of the output bytes, hash their FNV-1a (32-bit).
-export function image(res: ServerResponse, url: URL): void {
+export async function image(res: ServerResponse, url: URL): Promise<void> {
   const op = url.searchParams.get("op") ?? "resize";
   if (op !== "resize" && op !== "blur") return sendJSON(res, 400, { error: msgOp });
   const src = sourceImage();
-  const out = op === "resize" ? resize(src, resizeW, resizeH) : boxBlur(src);
+  const out = op === "resize" ? await resizeNative(src, resizeW, resizeH) : boxBlur(src);
   let sum = 0;
   let h = 2166136261;
   for (let i = 0; i < out.length; i++) {
@@ -48,7 +52,17 @@ function sourceImage(): Uint8Array {
   return src;
 }
 
-function resize(src: Uint8Array, w2: number, h2: number): Uint8Array {
+// resizeNative resizes raw RGB pixels with sharp's bilinear ("linear") kernel.
+async function resizeNative(src: Uint8Array, w2: number, h2: number): Promise<Uint8Array> {
+  return sharp(src, { raw: { width: srcW, height: srcH, channels: 3 } })
+    .resize(w2, h2, { kernel: "linear", fit: "fill" })
+    .raw()
+    .toBuffer();
+}
+
+// resize is the hand-written bilinear resize, kept to compare with sharp; the
+// endpoint uses resizeNative.
+export function resize(src: Uint8Array, w2: number, h2: number): Uint8Array {
   const out = new Uint8Array(w2 * h2 * 3);
   for (let dy = 0; dy < h2; dy++) {
     const sy = Math.floor((dy * (srcH - 1) * 256) / (h2 - 1));
