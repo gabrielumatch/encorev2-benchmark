@@ -6,7 +6,8 @@ every request, so a new run shows on the next reload.
 
 ```sh
 (cd dashboard && npm install)   # once
-bm ui                           # http://localhost:3100
+bm up                           # starts it with the app, on http://localhost:3100
+bm ui                           # opens it in the browser
 ```
 
 - **Leaderboard:** latest 30 s result per test and language (or another run

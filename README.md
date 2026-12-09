@@ -78,14 +78,14 @@ failure, 2 for bad flags and 130 after Ctrl-C.
 |---|---|
 | `bm` | Open the menu: pick an action with the arrows or 1–9; the app's state is shown at the bottom |
 | `bm services` | List the services found in `languages/` |
-| `bm up` | Start `encore run` in the background and wait until every service answers |
+| `bm up` | Start the app (`encore run`) and the results dashboard in the background, and wait until they answer (`--no-dashboard` to skip it) |
 | `bm status` | Show which services answer (exit 1 if any is down) |
 | `bm parity` | Check that every language returns the same statuses and bodies as `users-go` |
 | `bm load` | Load-test the benchmark endpoints with ApacheBench; every run is stored in `results/bench.db` (`--no-save` for quick checks) |
 | `bm rerun --test <test>` | Run one benchmark again |
 | `bm history` | Table of the latest 30 s result of each benchmark, per language |
-| `bm ui` | Open the results dashboard (`dashboard/`, Next.js) at http://localhost:3100 |
-| `bm down` | Stop the `encore run` session (database data is kept) |
+| `bm ui` | Open the results dashboard (http://localhost:3100) in the browser; starts it if needed |
+| `bm down` | Stop the app and the dashboard (database data is kept) |
 
 ```sh
 bm up

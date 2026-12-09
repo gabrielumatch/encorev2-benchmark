@@ -10,6 +10,17 @@ import { root, runLog, stateDir, toolEnv } from "../../lib/paths.ts";
 import { discoverServices, resolveServices, splitList } from "../../lib/services.ts";
 import { requireTools, run } from "../../lib/spawn.ts";
 import { allUp } from "../../lib/state.ts";
+import { dashboardInstalled, dashboardLog, dashboardUp, dashboardUrl, startDashboard } from "../../lib/dashboard.ts";
+
+// waitForDashboard waits until the dashboard answers; its first page compiles
+// on the first request, so this also warms it up.
+export async function waitForDashboard(timeout: number): Promise<void> {
+  const deadline = Date.now() + timeout * 1000;
+  while (!(await dashboardUp())) {
+    if (Date.now() > deadline) throw new CliError(`the dashboard did not answer after ${timeout}s. See ${dashboardLog}.`);
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
 
 // lastLogLine is the latest line of the encore run log, such as the build
 // step in progress, cut to fit the terminal.
@@ -32,15 +43,16 @@ export async function sessionOpen(): Promise<boolean> {
 
 export const up: Command = {
   id: "up",
-  summary: "Start the app with `encore run` in the background and wait until the services answer",
+  summary: "Start the app with `encore run` and the results dashboard in the background; wait until they answer",
   effect: "local write",
-  usage: "bm up [--services <list>] [--timeout <seconds>]",
+  usage: "bm up [--services <list>] [--timeout <seconds>] [--no-dashboard]",
   flags: {
     services: { type: "string", short: "s", multiple: true, description: "Services to wait for. Default: all" },
     timeout: { type: "string", default: "300", description: "Seconds to wait for the services (builds included)" },
+    "no-dashboard": { type: "boolean", description: "Do not start the results dashboard" },
   },
   examples: ["bm up", "bm up -s go,rust --timeout 120"],
-  menu: { label: "Start the app", show: (s) => !allUp(s) },
+  menu: { label: "Start the app", show: (s) => !allUp(s) || !s.dashboard },
   async run(values) {
     const svcs = resolveServices(splitList(values.services as string[]), discoverServices());
     const timeout = Number(values.timeout);
@@ -56,6 +68,15 @@ export const up: Command = {
       const child = spawn("encore", ["run", "--ui", "plain"], { cwd: root, env: toolEnv(), detached: true, stdio: ["ignore", out, out] });
       child.unref();
       step(`started encore run (log: ${runLog})`);
+    }
+
+    // The dashboard starts alongside, so it compiles while the services build.
+    const withDashboard = !values["no-dashboard"] && dashboardInstalled();
+    if (withDashboard && !(await dashboardUp())) {
+      startDashboard();
+      step(`started the dashboard (log: ${dashboardLog})`);
+    } else if (!values["no-dashboard"] && !dashboardInstalled()) {
+      step("dashboard not installed, skipped: (cd dashboard && npm install)");
     }
 
     const started = Date.now();
@@ -81,6 +102,10 @@ export const up: Command = {
       live.stop();
     }
     info(`all ${svcs.length} services are up`);
+    if (withDashboard) {
+      await waitForDashboard(Math.max(30, Math.ceil((deadline - Date.now()) / 1000)));
+      info(`dashboard at ${dashboardUrl}`);
+    }
     return 0;
   },
 };
