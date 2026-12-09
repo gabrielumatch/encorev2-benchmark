@@ -1131,9 +1131,9 @@ dependencies = [
 
 [[package]]
 name = "encore-appconfig"
-version = "2.0.4"
+version = "2.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d9ffedc69467f3aa5105fd729e715bcc1f98c7b663130b98529ee1349b073fce"
+checksum = "f1ccb8bc4da4b08d2af222648980c7f7d752562b886ee4f376a417ef301eee57"
 dependencies = [
  "regex",
  "serde",
@@ -1142,9 +1142,9 @@ dependencies = [
 
 [[package]]
 name = "encore-clickhouse"
-version = "2.0.4"
+version = "2.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cc055a1dc8802c13127cdefd49db9c0241333293d607aa908a1bfc95fb7c913e"
+checksum = "82c22c69846089235b7278e4f08e2c0429218334707d84a0c4335375b873971c"
 dependencies = [
  "bytes",
  "chrono",
@@ -1160,9 +1160,9 @@ dependencies = [
 
 [[package]]
 name = "encore-dev"
-version = "2.0.4"
+version = "2.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df766479bee302b872554e6265d6cde6addbd5efb63b38bdd4728c65b030c5f6"
+checksum = "d99190cd11c75f837deef243a4113e7e212ff2621df3a3c6c1e5792641ef16f6"
 dependencies = [
  "anyhow",
  "bytes",
@@ -1203,9 +1203,9 @@ dependencies = [
 
 [[package]]
 name = "encore-macros"
-version = "2.0.4"
+version = "2.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "89135d40e4b35329784362f0d0d2615d846fb471e2f6ae1fa4dff50059e4da18"
+checksum = "11bb00b76e3e31d528efbf48be2b983122e7e01fad3e69b090e058fee72f2339"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1214,9 +1214,9 @@ dependencies = [
 
 [[package]]
 name = "encore-nsq"
-version = "2.0.4"
+version = "2.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5f45c78e1ec85000e67f8ca088ae149072717cfa67b43e1fd580d87ded38b4c3"
+checksum = "d4ec6f81fe49039fc787c123f3fea1efadf36d152edcbc9ccbb48770ec857d1e"
 dependencies = [
  "bytes",
  "reqwest",
@@ -1229,9 +1229,9 @@ dependencies = [
 
 [[package]]
 name = "encore-os"
-version = "2.0.4"
+version = "2.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "affc7e4077e14d94f4c18f8786f8053578108c2471feb46d9308b831394099f2"
+checksum = "809fc5aed6ce90e75e2d332a9fcee403e924070ab14c6fd245f6eaa22f266a2d"
 dependencies = [
  "libc",
  "socket2 0.6.5",
@@ -1241,9 +1241,9 @@ dependencies = [
 
 [[package]]
 name = "encore-postgres-protocol"
-version = "2.0.4"
+version = "2.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "db3ed43ecde7801f6f43ef2736d6f3301f8cd7ab7bb3f12b76216d86920b7ca8"
+checksum = "1fc8b7c70761f20b72c93b924ad4bb68280e679df00b2c084e29e38957bc2451"
 dependencies = [
  "base64 0.22.1",
  "byteorder",
@@ -1260,9 +1260,9 @@ dependencies = [
 
 [[package]]
 name = "encore-postgres-rustls"
-version = "2.0.4"
+version = "2.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e9ac67cbad5b2a4ced0cc5c9a9dbf91c6d3ecff93840ab20d793d4878e0842cd"
+checksum = "fdc3b8c19fe91d1956b66969067f1b82f97715f1084eb3e0d3a19568bfdd8c50"
 dependencies = [
  "encore-tokio-postgres",
  "ring",
@@ -1273,24 +1273,24 @@ dependencies = [
 
 [[package]]
 name = "encore-pubsub-filter"
-version = "2.0.4"
+version = "2.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f36bcddb65aed27c4d101896f2c0ffface52dc87d173abbf118ebbc854e70f3e"
+checksum = "b73621580b5f58aeae31cff722c0f8da7736426e5cba1cdae940d1754e692071"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "encore-redis-commands"
-version = "2.0.4"
+version = "2.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6b9e7685b3edb01bc4660556bc28167c224d33efaebd4dd6fbdbb015b9aaabc1"
+checksum = "ecc8ef712bc2078212e062cc0d332dddfc67314311989ae838855680d0be433a"
 
 [[package]]
 name = "encore-runtimecfg"
-version = "2.0.4"
+version = "2.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e085a7879b0e5199f8c07178a3bdf2f06d5c63015403b773235834742ced5260"
+checksum = "661851753b488f63b5604eac79c7e089a1005ff1901319011b9ee92489ccdeca"
 dependencies = [
  "base64 0.21.7",
  "flate2",
@@ -1306,9 +1306,9 @@ dependencies = [
 
 [[package]]
 name = "encore-sdk-core"
-version = "2.0.4"
+version = "2.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4195cbbec6b0c5f85c4b8f0aa6d6267003119acfb275651056fe2874f90f2a18"
+checksum = "610b3fb1ac30fa9028322e00f07c66cd119f88d039d6cdc564c2c201407564fa"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -1381,9 +1381,9 @@ dependencies = [
 
 [[package]]
 name = "encore-sqlproxy"
-version = "2.0.4"
+version = "2.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb2f478a9695226b72c86f67199901922014292c4f58b3e0469dd6011c748974"
+checksum = "c69eb7993d82550bcd5c74abef842b270d737e00efb3ef0cd11f6e59e64848b6"
 dependencies = [
  "anyhow",
  "encore-postgres-rustls",
@@ -1396,9 +1396,9 @@ dependencies = [
 
 [[package]]
 name = "encore-telemetry"
-version = "2.0.4"
+version = "2.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0827b9f3a02b30a584ff16bdd99a356fe9901048f1093d3d7e8ea5de418b64b1"
+checksum = "c4051b385ef8f25762de2e6197ddc13cd366616528df170c3d05b05972d75f69"
 dependencies = [
  "async-trait",
  "aws-config",
@@ -1444,9 +1444,9 @@ dependencies = [
 
 [[package]]
 name = "encore-tokio-postgres"
-version = "2.0.4"
+version = "2.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dcbd5a354ae0c81b1c2a76edf3e75a9edfebd15b7d7c0cefaa80582d1ed01040"
+checksum = "a88932719692213974da40b6528fd412e94c33004ffc87a48881062bc263cb15"
 dependencies = [
  "async-trait",
  "byteorder",

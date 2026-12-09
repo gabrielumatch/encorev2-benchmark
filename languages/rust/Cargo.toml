@@ -5,7 +5,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
-encore-dev = "=2.0.4"
+encore-dev = "=2.0.6"
 axum = "0.8"
 bcrypt = "0.17"
 serde = { version = "1", features = ["derive"] }

@@ -91,15 +91,15 @@ wheels = [
 
 [[package]]
 name = "encore-dev"
-version = "2.0.4"
+version = "2.0.6"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "opentelemetry-api" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/67/0a/7e5879fe46c7b68c16998162eb4074e5d787299d22dc6cd1107105cb5fd4/encore_dev-2.0.4.tar.gz", hash = "sha256:0215094b58004f63511ca694fc87c18447f246c239b4c22c96bb5e338413bd25", size = 278282, upload-time = "2026-12-09T15:00:14.708Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/6d/b3/f7371eb80f7a60c6b5c8b833b95c8d0528731104b3b73dc438467fd4484e/encore_dev-2.0.6.tar.gz", hash = "sha256:2261f17a7ac1846a15eecaa56bc5429539a2a1853cc235f16c0f187e2570d669", size = 278314, upload-time = "2026-12-09T18:06:47.566Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/81/cf/4fec407e5e745068c3b15b4d602c582f84725a20a6a229041edf3181d4a5/encore_dev-2.0.4-py3-none-any.whl", hash = "sha256:71c63d698d413109aa4d5d8059030db089d16a0afae251023e53c642b1813703", size = 315016, upload-time = "2026-12-09T15:00:13.033Z" },
+    { url = "https://files.pythonhosted.org/packages/95/ac/f0167307f6385fbfede1b8ad1f6a31a6da58d8a979bcc07bdd1b0990aaf6/encore_dev-2.0.6-py3-none-any.whl", hash = "sha256:71c13509a76bdbb00bb9a6434e724d7a7294d9f1f3ae34e7dc511fc9fc9ad10c", size = 315016, upload-time = "2026-12-09T18:06:46.487Z" },
 ]
 
 [[package]]
@@ -383,7 +383,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "bcrypt", specifier = ">=4" },
-    { name = "encore-dev", specifier = "==2.0.4" },
+    { name = "encore-dev", specifier = "==2.0.6" },
     { name = "fastapi", specifier = ">=0.165" },
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "pydantic", specifier = ">=2" },

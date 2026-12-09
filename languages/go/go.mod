@@ -5,7 +5,7 @@ go 1.27.4
 require (
 	golang.org/x/crypto v0.60.0
 	golang.org/x/image v0.49.0
-	sdk.encore.dev/v2 v2.0.4
+	sdk.encore.dev/v2 v2.0.6
 )
 
 require (
@@ -18,9 +18,9 @@ require (
 	go.opentelemetry.io/otel/metric v1.46.0 // indirect
 	go.opentelemetry.io/otel/trace v1.46.0 // indirect
 	google.golang.org/protobuf v1.36.11 // indirect
-	sdk.encore.dev/runtime/darwin-amd64/v2 v2.0.4 // indirect
-	sdk.encore.dev/runtime/darwin-arm64/v2 v2.0.4 // indirect
-	sdk.encore.dev/runtime/linux-amd64/v2 v2.0.4 // indirect
-	sdk.encore.dev/runtime/linux-arm64/v2 v2.0.4 // indirect
-	sdk.encore.dev/runtime/windows-amd64/v2 v2.0.4 // indirect
+	sdk.encore.dev/runtime/darwin-amd64/v2 v2.0.6 // indirect
+	sdk.encore.dev/runtime/darwin-arm64/v2 v2.0.6 // indirect
+	sdk.encore.dev/runtime/linux-amd64/v2 v2.0.6 // indirect
+	sdk.encore.dev/runtime/linux-arm64/v2 v2.0.6 // indirect
+	sdk.encore.dev/runtime/windows-amd64/v2 v2.0.6 // indirect
 )

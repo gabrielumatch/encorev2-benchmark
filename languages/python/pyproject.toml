@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "A users CRUD API on FastAPI with an Encore Postgres database"
 requires-python = ">=3.14"
 dependencies = [
-    "encore-dev==2.0.4",
+    "encore-dev==2.0.6",
     "fastapi>=0.165",
     "bcrypt>=4",
     "pillow>=13.0.0",
