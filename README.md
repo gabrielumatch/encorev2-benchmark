@@ -1,10 +1,10 @@
 # encorev2 benchmark
 
-The same service in **Go, Bun, Node, Python and Rust**, run side by side by
-[Encore](https://encore.dev): a users CRUD on Postgres, plus endpoints that
-measure each language's HTTP stack, JSON, CPU, sorting, searching and image
-work. A CLI (`bm`) runs the app and the load tests, every result is stored
-in a SQLite file in the repo, and a dashboard shows them.
+The same benchmarks in **Go, Bun, Node, Python and Rust**, run side by side
+by [Encore](https://encore.dev): HTTP overhead, JSON, CPU, sorting,
+searching, images, and basic CRUD on Postgres. A CLI (`bm`) runs the app and
+the load tests, every result is stored in a SQLite file in the repo, and a
+dashboard shows them.
 
 ![The results dashboard](docs/img/dashboard.png)
 
@@ -138,6 +138,9 @@ from their JSON files (`runs.imported_from`), without a commit.
 
 ## What is measured
 
+Each language is one service, on the usual server for that language, with
+its own Postgres database:
+
 | Service | Folder | Server | Database |
 |---|---|---|---|
 | `users-go` | `languages/go` | `net/http` (ServeMux) | `users_go` |
@@ -146,12 +149,11 @@ from their JSON files (`runs.imported_from`), without a commit.
 | `users-python` | `languages/python` | FastAPI | `users_python` |
 | `users-rust` | `languages/rust` | Axum | `users_rust` |
 
-Each service has the same users CRUD (`/<svc>/users`, bcrypt passwords,
-Postgres; the contract is in [docs/crud.md](docs/crud.md)) and the same
-benchmark endpoints, which skip bcrypt and the database:
+Every service has the same endpoints, one per benchmark:
 
 | Test | Endpoint | What it does |
 |---|---|---|
+| CRUD | `GET`, `POST`, `PATCH`, `DELETE /<svc>/users…` | Creates, reads, updates and deletes users in Postgres, with bcrypt passwords and the same validation everywhere ([contract](docs/crud.md)) |
 | `ping` | `GET /<svc>/ping` | Returns `{"ok":true}`: the HTTP stack alone |
 | `json` | `GET /<svc>/json` | Builds and serializes 1,000 objects (~87 KB) |
 | `cpu` | `GET /<svc>/cpu?n=10000` | Counts primes by trial division |
@@ -160,7 +162,9 @@ benchmark endpoints, which skip bcrypt and the database:
 | `image:resize`, `image:blur` | `GET /<svc>/image?op=…` | Resizes a 320×240 image with the language's usual library, or blurs it by hand |
 
 Every language generates the same numbers and pixels from the same seed and
-formula, so the results are identical and `bm parity` compares them.
+formula, so the results are identical and `bm parity` compares them. The
+CRUD results so far were measured by hand ([docs/results.md](docs/results.md#9-crud-write-with-bcrypt-patch-usersid-with-a-password));
+it is not in `bm load` yet.
 
 `encore run` is dev mode, with tracing on for every request and a single
 Python process: compare the languages with each other, not with production
@@ -170,7 +174,7 @@ figures. More in [docs/results.md](docs/results.md#caveats).
 
 | Path | What it is |
 |---|---|
-| `languages/<lang>` | The five services |
+| `languages/<lang>` | The five services, one per language |
 | `gateway/` | The `api` gateway every service is exposed through |
 | `cli/` | `bm`, TypeScript run directly by Node (`node --test 'cli/test/*.test.ts'`) |
 | `dashboard/` | The results dashboard, Next.js and shadcn/ui; not part of the Encore app |
