@@ -1,0 +1,2 @@
+# Cost factor for bcrypt password hashes (4-31). Same default in every users-* service.
+bcrypt_cost = 10

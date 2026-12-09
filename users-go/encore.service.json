@@ -1,0 +1,24 @@
+{
+  "$schema": "https://encore.dev/schemas/service.schema.json",
+  "name": "users-go",
+  "lang": "go",
+  "api": {
+    "specs": [
+      {
+        "type": "http",
+        "prefix": "/users-go",
+        "name": "users_go"
+      }
+    ],
+    "expose": [
+      {
+        "gateway": "api",
+        "path": "/users-go"
+      },
+      {
+        "gateway": "api",
+        "path": "/users-go/{*rest}"
+      }
+    ]
+  }
+}

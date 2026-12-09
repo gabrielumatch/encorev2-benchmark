@@ -1,0 +1,15 @@
+{
+  "$schema": "https://encore.dev/schemas/service.schema.json",
+  "name": "users-python",
+  "lang": "python",
+  "dev": { "cmd": ["uv", "run", "main.py"] },
+  "api": {
+    "specs": [
+      { "type": "http", "prefix": "/users-python", "name": "users_python" }
+    ],
+    "expose": [
+      { "gateway": "api", "path": "/users-python" },
+      { "gateway": "api", "path": "/users-python/{*rest}" }
+    ]
+  }
+}

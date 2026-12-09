@@ -1,0 +1,14 @@
+{
+  "$schema": "https://encore.dev/schemas/service.schema.json",
+  "name": "users-rust",
+  "lang": "rust",
+  "api": {
+    "specs": [
+      { "type": "http", "prefix": "/users-rust", "name": "users_rust" }
+    ],
+    "expose": [
+      { "gateway": "api", "path": "/users-rust" },
+      { "gateway": "api", "path": "/users-rust/{*rest}" }
+    ]
+  }
+}

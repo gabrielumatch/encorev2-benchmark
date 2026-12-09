@@ -1,0 +1,16 @@
+{
+  "$schema": "https://encore.dev/schemas/service.schema.json",
+  "name": "users-typescript",
+  "lang": "typescript",
+  "runtime": "bun",
+  "dev": { "cmd": ["bun", "run", "start"] },
+  "api": {
+    "specs": [
+      { "type": "http", "prefix": "/users-typescript", "name": "users_typescript" }
+    ],
+    "expose": [
+      { "gateway": "api", "path": "/users-typescript" },
+      { "gateway": "api", "path": "/users-typescript/{*rest}" }
+    ]
+  }
+}

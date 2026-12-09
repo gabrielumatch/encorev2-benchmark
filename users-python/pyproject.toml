@@ -1,0 +1,14 @@
+[project]
+name = "users-python-service"
+version = "0.1.0"
+description = "A users CRUD API on FastAPI with an Encore Postgres database"
+requires-python = ">=3.14"
+dependencies = [
+    "encore-dev==2.0.4",
+    "fastapi>=0.165",
+    "bcrypt>=4",
+]
+
+[dependency-groups]
+# `encore test` runs the tests with pytest. Encore's builds leave this group out.
+dev = ["pytest>=9.2"]
