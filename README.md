@@ -77,10 +77,6 @@ button; the new results show as soon as it ends.
 
 ![A benchmark running](docs/img/live.png)
 
-Everything on the page is in its URL, so a link says what you see or what
-to run: http://localhost:3100/run?langs=rust,go&tests=ping,image:blur&seconds=10
-opens the dialog with those picked.
-
 From the terminal:
 
 ```sh
