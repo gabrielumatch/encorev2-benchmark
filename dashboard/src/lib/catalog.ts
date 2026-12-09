@@ -24,6 +24,14 @@ export const TESTS = [
   "image:blur",
 ] as const;
 
+export const GROUPS: { label: string; tests: string[] }[] = [
+  { label: "HTTP", tests: ["ping", "json"] },
+  { label: "CPU", tests: ["cpu"] },
+  { label: "Sort", tests: ["sort:merge", "sort:builtin"] },
+  { label: "Search", tests: ["search:linear", "search:binary", "search:hash"] },
+  { label: "Image", tests: ["image:resize", "image:blur"] },
+];
+
 export const TEST_SUMMARY: Record<string, string> = {
   ping: "HTTP overhead: {\"ok\":true}",
   json: "serialize 1000 objects",

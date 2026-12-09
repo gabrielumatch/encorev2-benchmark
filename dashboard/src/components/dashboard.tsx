@@ -3,80 +3,134 @@
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Leaderboard } from "@/components/leaderboard";
+import { LangDot } from "@/components/lang-dot";
+import { LivePanel } from "@/components/live-panel";
 import { ResultsTable } from "@/components/results-table";
+import { RunDialog } from "@/components/run-dialog";
+import { RunsTable } from "@/components/runs-table";
 import { TestDetail } from "@/components/test-detail";
-import { METRICS, TEST_SUMMARY, type Metric } from "@/lib/catalog";
+import { LANGS, LANG_LABEL, METRICS, TEST_SUMMARY, type Metric } from "@/lib/catalog";
 import type { Result, Run } from "@/lib/data";
 import { latestBy } from "@/lib/latest";
+import { useStatus } from "@/lib/use-status";
+import { cn } from "cn";
+
+function Segmented<T extends string | number>({ value, options, onChange, label }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      <div className="inline-flex rounded-lg bg-muted p-0.5" role="group" aria-label={label}>
+        {options.map((o) => (
+          <button
+            key={String(o.value)}
+            type="button"
+            onClick={() => onChange(o.value)}
+            aria-pressed={o.value === value}
+            className={cn(
+              "rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground",
+              o.value === value && "bg-background text-foreground shadow-sm",
+            )}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export function Dashboard({ runs, results }: { runs: Run[]; results: Result[] }) {
   const lengths = [...new Set(runs.map((r) => r.seconds))].sort((a, b) => b - a);
   const [seconds, setSeconds] = useState(lengths.includes(30) ? 30 : (lengths[0] ?? 30));
   const [metric, setMetric] = useState<Metric>("rps");
   const [test, setTest] = useState("ping");
+  const [dismissed, setDismissed] = useState<string | null>(null);
   const latest = useMemo(() => latestBy(results, seconds), [results, seconds]);
+  const { status, refresh } = useStatus();
   const last = runs.at(-1);
+  const live = status?.live && status.live.startedAt !== dismissed ? status.live : null;
 
   return (
-    <main className="mx-auto w-full max-w-7xl space-y-6 p-6">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">encorev2 benchmark</h1>
-          <p className="text-sm text-muted-foreground">
-            The same service in Go, Bun, Node, Python and Rust under Encore. {runs.length} runs, {results.length} results
-            {last ? ` · last run ${last.measuredAt.slice(0, 16).replace("T", " ")} UTC${last.gitSha ? ` at ${last.gitSha}` : ""}` : ""}
-            {last?.machine ? ` · ${last.machine}` : ""}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm text-muted-foreground">run length</span>
-          {lengths.map((s) => (
-            <Button key={s} size="sm" variant={s === seconds ? "secondary" : "ghost"} onClick={() => setSeconds(s)} aria-pressed={s === seconds}>
-              {s} s
-            </Button>
-          ))}
-          <span className="ml-2 text-sm text-muted-foreground">metric</span>
-          {METRICS.map((m) => (
-            <Button key={m.id} size="sm" variant={m.id === metric ? "secondary" : "ghost"} onClick={() => setMetric(m.id)} aria-pressed={m.id === metric}>
-              {m.label}
-            </Button>
-          ))}
+    <div className="min-h-screen">
+      <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur">
+        <div className="mx-auto flex h-14 max-w-7xl items-center gap-4 px-6">
+          <span className="font-semibold tracking-tight">
+            <span className="text-primary">✻</span> encorev2 benchmark
+          </span>
+          <span className="hidden text-xs text-muted-foreground md:inline">
+            {runs.length} runs · {results.length} results{last?.machine ? ` · ${last.machine}` : ""}
+          </span>
+          <div className="ml-auto flex items-center gap-4">
+            <AppStatus app={status?.app ?? null} running={status?.running ?? false} loaded={status !== null} />
+            <RunDialog app={status?.app ?? null} running={status?.running ?? false} onStarted={refresh} />
+          </div>
         </div>
       </header>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Leaderboard</CardTitle>
-          <CardDescription>
-            Latest {seconds} s result of each test in each language; the shade is the share of the best in the row. Click a test for its
-            charts.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Leaderboard latest={latest} metric={metric} selected={test} onSelect={setTest} />
-        </CardContent>
-      </Card>
+      <main className="mx-auto max-w-7xl space-y-6 px-6 py-6">
+        {live && (live.status === "running" || !dismissed) && <LivePanel live={live} onDismiss={() => setDismissed(live.startedAt)} />}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{test}</CardTitle>
-          <CardDescription>{TEST_SUMMARY[test]}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <TestDetail test={test} latest={latest} results={results} seconds={seconds} metric={metric} />
-        </CardContent>
-      </Card>
+        <Tabs defaultValue="overview">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <TabsList>
+              <TabsTrigger value="overview">Overview</TabsTrigger>
+              <TabsTrigger value="runs">Runs</TabsTrigger>
+              <TabsTrigger value="results">All results</TabsTrigger>
+            </TabsList>
+            <div className="flex flex-wrap items-center gap-4">
+              <Segmented label="run length" value={seconds} onChange={setSeconds} options={lengths.map((s) => ({ value: s, label: `${s} s` }))} />
+              <Segmented label="metric" value={metric} onChange={setMetric} options={METRICS.map((m) => ({ value: m.id, label: m.label }))} />
+            </div>
+          </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>All results</CardTitle>
-          <CardDescription>Every stored result; click a column to sort.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ResultsTable results={results} />
-        </CardContent>
-      </Card>
-    </main>
+          <TabsContent value="overview" className="mt-4 grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+            <Card>
+              <CardHeader>
+                <CardTitle>Leaderboard</CardTitle>
+                <CardDescription>Latest {seconds} s result per test; the shade is the share of the best in the row. Click a test to chart it.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Leaderboard latest={latest} metric={metric} selected={test} onSelect={setTest} />
+              </CardContent>
+            </Card>
+            <Card className="xl:sticky xl:top-20 xl:self-start">
+              <CardHeader>
+                <CardTitle>{test}</CardTitle>
+                <CardDescription>{TEST_SUMMARY[test]}</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <TestDetail test={test} latest={latest} results={results} seconds={seconds} metric={metric} />
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="runs" className="mt-4">
+            <RunsTable runs={runs} results={results} />
+          </TabsContent>
+
+          <TabsContent value="results" className="mt-4">
+            <ResultsTable results={results} />
+          </TabsContent>
+        </Tabs>
+      </main>
+    </div>
+  );
+}
+
+function AppStatus({ app, running, loaded }: { app: Record<string, boolean> | null; running: boolean; loaded: boolean }) {
+  if (!loaded) return null;
+  if (running) return <span className="text-xs text-muted-foreground">load test running · services not probed</span>;
+  const up = LANGS.filter((l) => app?.[l]);
+  return (
+    <span className="flex items-center gap-2 text-xs text-muted-foreground" title={LANGS.map((l) => `${LANG_LABEL[l]}: ${app?.[l] ? "up" : "down"}`).join("\n")}>
+      {up.length === 0 ? "app down · run bm up" : up.length === LANGS.length ? "app up" : `${up.length}/${LANGS.length} up`}
+      <span className="flex gap-1">
+        {LANGS.map((l) => (
+          <LangDot key={l} lang={l} dim={!app?.[l]} />
+        ))}
+      </span>
+    </span>
   );
 }

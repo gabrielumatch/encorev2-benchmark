@@ -43,7 +43,7 @@ export function TestDetail({
   if (bars.length === 0) return <p className="text-sm text-muted-foreground">No {seconds} s run of {test} yet.</p>;
 
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
+    <div className="grid gap-6">
       <figure>
         <figcaption className="mb-2 text-sm text-muted-foreground">Latest {m.label} ({m.higherIsBetter ? "higher" : "lower"} is better)</figcaption>
         <ChartContainer config={config} className="aspect-auto h-64 w-full">

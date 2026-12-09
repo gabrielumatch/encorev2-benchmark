@@ -11,6 +11,7 @@ import { implFor } from "../../lib/impl.ts";
 import { root, stateDir } from "../../lib/paths.ts";
 import { duration, multiselect, steps } from "../../lib/prompt.ts";
 import { Progress } from "../../lib/progress.ts";
+import { LiveStatus } from "../../lib/live.ts";
 import { rssMb } from "../../lib/rss.ts";
 import { discoverServices, resolveServices, splitList, type Service } from "../../lib/services.ts";
 import { requireTools, run } from "../../lib/spawn.ts";
@@ -175,59 +176,70 @@ export const load: Command = {
 
     const json = Boolean(values.json);
     const rows: LoadRow[] = [];
-    const progress = new Progress(runs.length, perRun);
-    const tmp = mkdtempSync(join(tmpdir(), "bm-load-"));
-    const csvPath = join(tmp, "percentiles.csv");
-    if (!json) process.stdout.write(`${line(COLS)}\n`);
+    const lang = (s: Service) => s.name.replace(/^users-/, "");
+    const live = new LiveStatus(runs.map((r) => ({ lang: lang(r.service), test: r.test.id })), opts.seconds, opts.concurrency);
     try {
-      for (const svc of opts.services) {
-        for (const r of runs.filter((x) => x.service === svc)) {
-          const next = runs[runs.indexOf(r) + 1];
-          progress.start(`${svc.id} ${r.test.id}`, next && `${next.service.id} ${next.test.id}`);
-          await run("ab", ["-k", "-q", "-n", String(WARMUP_REQUESTS), "-c", String(opts.concurrency), r.url], { allowFail: true });
-          const ab = await run("ab", abArgs({ seconds: opts.seconds, concurrency: opts.concurrency, csvPath, url: r.url }), { allowFail: true });
-          progress.finish();
-          let result: AbResult;
-          try {
-            result = parseAb(ab.stdout + ab.stderr, readFileSync(csvPath, "utf8"));
-          } catch (err) {
-            throw new CliError(`${svc.id} ${r.test.id}: ${(err as Error).message}`);
+      const progress = new Progress(runs.length, perRun);
+      const tmp = mkdtempSync(join(tmpdir(), "bm-load-"));
+      const csvPath = join(tmp, "percentiles.csv");
+      if (!json) process.stdout.write(`${line(COLS)}\n`);
+      try {
+        for (const svc of opts.services) {
+          for (const r of runs.filter((x) => x.service === svc)) {
+            const next = runs[runs.indexOf(r) + 1];
+            progress.start(`${svc.id} ${r.test.id}`, next && `${next.service.id} ${next.test.id}`);
+            live.start(runs.indexOf(r));
+            await run("ab", ["-k", "-q", "-n", String(WARMUP_REQUESTS), "-c", String(opts.concurrency), r.url], { allowFail: true });
+            const ab = await run("ab", abArgs({ seconds: opts.seconds, concurrency: opts.concurrency, csvPath, url: r.url }), { allowFail: true });
+            progress.finish();
+            let result: AbResult;
+            try {
+              result = parseAb(ab.stdout + ab.stderr, readFileSync(csvPath, "utf8"));
+            } catch (err) {
+              throw new CliError(`${svc.id} ${r.test.id}: ${(err as Error).message}`);
+            }
+            const row = { service: svc.name, test: r.test.id, ...result, rssMb: (await rssMb(svc)) ?? null };
+            rows.push(row);
+            live.finish(runs.indexOf(r), { rps: row.rps, p99: row.latencyMs.p99, failed: row.failed });
+            if (!json) process.stdout.write(`${formatRow(row)}\n`);
           }
-          const row = { service: svc.name, test: r.test.id, ...result, rssMb: (await rssMb(svc)) ?? null };
-          rows.push(row);
-          if (!json) process.stdout.write(`${formatRow(row)}\n`);
         }
+      } finally {
+        progress.stop();
+        rmSync(tmp, { recursive: true, force: true });
       }
-    } finally {
-      progress.stop();
-      rmSync(tmp, { recursive: true, force: true });
-    }
 
-    const doc = {
-      ok: rows.every((r) => r.failed === 0),
-      measuredAt: new Date().toISOString(),
-      config: { seconds: opts.seconds, concurrency: opts.concurrency, cpuN: opts.cpuN },
-      results: rows,
-    };
-    if (json) process.stdout.write(`${JSON.stringify(doc, null, 2)}\n`);
-    if (!values["no-save"]) {
-      const git = await gitState();
-      const id = saveRun(
-        { measuredAt: doc.measuredAt, ...git, seconds: opts.seconds, concurrency: opts.concurrency, cpuN: opts.cpuN, machine: machine() },
-        rows.map((r) => ({ ...r, lang: r.service.replace(/^users-/, ""), impl: implFor(r.test, r.service.replace(/^users-/, "")) })),
-      );
-      info(`saved as run ${id} in ${relative(process.cwd(), dbPath) || dbPath}`);
+      const doc = {
+        ok: rows.every((r) => r.failed === 0),
+        measuredAt: new Date().toISOString(),
+        config: { seconds: opts.seconds, concurrency: opts.concurrency, cpuN: opts.cpuN },
+        results: rows,
+      };
+      if (json) process.stdout.write(`${JSON.stringify(doc, null, 2)}\n`);
+      let runId: number | undefined;
+      if (!values["no-save"]) {
+        const git = await gitState();
+        const id = (runId = saveRun(
+          { measuredAt: doc.measuredAt, ...git, seconds: opts.seconds, concurrency: opts.concurrency, cpuN: opts.cpuN, machine: machine() },
+          rows.map((r) => ({ ...r, lang: r.service.replace(/^users-/, ""), impl: implFor(r.test, r.service.replace(/^users-/, "")) })),
+        ));
+        info(`saved as run ${id} in ${relative(process.cwd(), dbPath) || dbPath}`);
+      }
+      live.end({ runId });
+      if (values.out) {
+        const out = resolve(String(values.out));
+        mkdirSync(dirname(out), { recursive: true });
+        writeFileSync(out, `${JSON.stringify(doc, null, 2)}\n`);
+        info(`results written to ${out}`);
+      }
+      if (!doc.ok) {
+        info("some requests failed; see the fail column");
+        return 1;
+      }
+      return 0;
+    } catch (err) {
+      live.end({ error: (err as Error).message });
+      throw err;
     }
-    if (values.out) {
-      const out = resolve(String(values.out));
-      mkdirSync(dirname(out), { recursive: true });
-      writeFileSync(out, `${JSON.stringify(doc, null, 2)}\n`);
-      info(`results written to ${out}`);
-    }
-    if (!doc.ok) {
-      info("some requests failed; see the fail column");
-      return 1;
-    }
-    return 0;
   },
 };
