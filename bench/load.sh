@@ -6,14 +6,14 @@
 #   bench/load.sh                      # every service and test
 #   bench/load.sh users-go users-rust  # some services
 #
-#   SECONDS_PER_TEST=2 CONCURRENCY=10 CPU_N=10000 bench/load.sh
+#   SECONDS_PER_TEST=30 CONCURRENCY=10 CPU_N=10000 bench/load.sh
 #
 # Requests go straight to each service on the app port
 # (http://127.0.0.1:4000/<svc>/<svc>/...), skipping the gateway, so the
 # measurement is the service itself. Needs `encore run`.
 set -euo pipefail
 
-secs=${SECONDS_PER_TEST:-2}
+secs=${SECONDS_PER_TEST:-30}
 conc=${CONCURRENCY:-10}
 cpu_n=${CPU_N:-10000}
 base=${BASE_URL:-http://127.0.0.1:4000}
