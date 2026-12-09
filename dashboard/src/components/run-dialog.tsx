@@ -6,8 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { LangDot } from "@/components/lang-dot";
-import { GROUPS, LANGS, LANG_LABEL, TEST_SUMMARY } from "@/lib/catalog";
+import { GROUPS, LANGS, LANG_LABEL, TESTS, TEST_SUMMARY } from "@/lib/catalog";
 import { cn } from "cn";
+import { useUrlState } from "@/lib/url-state";
 
 const DURATIONS = [10, 30, 60, 120];
 
@@ -22,10 +23,24 @@ export function RunDialog({
   running: boolean;
   onStarted: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const [langs, setLangs] = useState<Set<string>>(new Set(LANGS));
-  const [tests, setTests] = useState<Set<string>>(new Set());
-  const [seconds, setSeconds] = useState(30);
+  // Open on /run; the choices are its query, so the link says what to run.
+  const url = useUrlState();
+  const open = url.pathname === "/run";
+  const setOpen = (o: boolean) => url.set(o ? {} : { langs: undefined, tests: undefined, seconds: undefined }, o ? "/run" : "/");
+  const langs = new Set((url.list("langs") ?? [...LANGS]).filter((l) => (LANGS as readonly string[]).includes(l)));
+  const setLangs = (f: (s: Set<string>) => Set<string>) => {
+    const next = LANGS.filter((l) => f(langs).has(l));
+    url.set({ langs: next.length === LANGS.length ? undefined : next.length === 0 ? "none" : next.join(",") });
+  };
+  const tests = new Set((url.list("tests") ?? []).filter((t) => (TESTS as readonly string[]).includes(t)));
+  const setTests = (f: (s: Set<string>) => Set<string>) => {
+    const next = TESTS.filter((t) => f(tests).has(t));
+    url.set({ tests: next.length ? next.join(",") : undefined });
+  };
+  const secParam = Number(url.get("seconds"));
+  const seconds = Number.isInteger(secParam) && secParam >= 1 && secParam <= 3600 ? secParam : 30;
+  const setSeconds = (v: number) => url.set({ seconds: v === 30 ? undefined : String(v) });
+  const durations = DURATIONS.includes(seconds) ? DURATIONS : [...DURATIONS, seconds].sort((a, b) => a - b);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -63,7 +78,7 @@ export function RunDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(o) => setOpen(o)}>
       <DialogTrigger
         render={
           <Button size="sm" disabled={running || !anyUp} title={running ? "a load test is running" : !anyUp ? "the app is down: run bm up" : undefined}>
@@ -103,7 +118,7 @@ export function RunDialog({
           <div className="flex items-center justify-between">
             <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Tests</h3>
             {tests.size > 0 && (
-              <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => setTests(new Set())}>
+              <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => setTests(() => new Set())}>
                 clear
               </button>
             )}
@@ -139,8 +154,8 @@ export function RunDialog({
         <section className="space-y-2">
           <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Seconds per test</h3>
           <div className="flex gap-2">
-            {DURATIONS.map((d) => (
-              <Button key={d} size="sm" variant={d === seconds ? "secondary" : "outline"} onClick={() => setSeconds(d)} aria-pressed={d === seconds}>
+            {durations.map((d) => (
+              <Button key={d} size="sm" variant={d === seconds ? "default" : "outline"} onClick={() => setSeconds(d)} aria-pressed={d === seconds}>
                 {d} s
               </Button>
             ))}

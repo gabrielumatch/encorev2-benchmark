@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Leaderboard } from "@/components/leaderboard";
@@ -10,10 +10,11 @@ import { ResultsTable } from "@/components/results-table";
 import { RunDialog } from "@/components/run-dialog";
 import { RunsTable } from "@/components/runs-table";
 import { TestDetail } from "@/components/test-detail";
-import { LANGS, LANG_LABEL, METRICS, TEST_SUMMARY, type Metric } from "@/lib/catalog";
+import { LANGS, LANG_LABEL, METRICS, TESTS, TEST_SUMMARY, type Metric } from "@/lib/catalog";
 import type { Result, Run } from "@/lib/data";
 import { latestBy } from "@/lib/latest";
 import { useStatus } from "@/lib/use-status";
+import { useUrlState } from "@/lib/url-state";
 import { cn } from "cn";
 
 function Segmented<T extends string | number>({ value, options, onChange, label }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string }) {
@@ -42,11 +43,21 @@ function Segmented<T extends string | number>({ value, options, onChange, label 
 
 export function Dashboard({ runs, results }: { runs: Run[]; results: Result[] }) {
   const lengths = [...new Set(runs.map((r) => r.seconds))].sort((a, b) => b - a);
-  const [seconds, setSeconds] = useState(lengths.includes(30) ? 30 : (lengths[0] ?? 30));
-  const [metric, setMetric] = useState<Metric>("rps");
-  const [test, setTest] = useState("ping");
+  const url = useUrlState();
+  const defaultLength = lengths.includes(30) ? 30 : (lengths[0] ?? 30);
+  const lenParam = Number(url.get("length"));
+  const seconds = lengths.includes(lenParam) ? lenParam : defaultLength;
+  const setSeconds = (v: number) => url.set({ length: v === defaultLength ? undefined : String(v) });
+  const metricParam = url.get("metric") as Metric | undefined;
+  const metric: Metric = METRICS.some((m) => m.id === metricParam) ? metricParam! : "rps";
+  const setMetric = (v: Metric) => url.set({ metric: v === "rps" ? undefined : v });
+  const testParam = url.get("test");
+  const test = testParam && (TESTS as readonly string[]).includes(testParam) ? testParam : "ping";
+  const setTest = (v: string) => url.set({ test: v === "ping" ? undefined : v });
+  const tabParam = url.get("tab");
+  const tab = tabParam === "runs" || tabParam === "results" ? tabParam : "overview";
   const [dismissed, setDismissed] = useState<string | null>(null);
-  const latest = useMemo(() => latestBy(results, seconds), [results, seconds]);
+  const latest = latestBy(results, seconds);
   const { status, refresh } = useStatus();
   const last = runs.at(-1);
   const live = status?.live && status.live.startedAt !== dismissed ? status.live : null;
@@ -71,7 +82,7 @@ export function Dashboard({ runs, results }: { runs: Run[]; results: Result[] })
       <main className="mx-auto max-w-7xl space-y-6 px-6 py-6">
         {live && (live.status === "running" || !dismissed) && <LivePanel live={live} onDismiss={() => setDismissed(live.startedAt)} />}
 
-        <Tabs defaultValue="overview">
+        <Tabs value={tab} onValueChange={(v) => url.set({ tab: v === "overview" ? undefined : String(v) })}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <TabsList>
               <TabsTrigger value="overview">Overview</TabsTrigger>
