@@ -60,3 +60,12 @@ export async function requireTools(tools: Record<string, string>): Promise<void>
     if (!(await which(tool))) throw new CliError(`${tool} is not installed. ${fix}`);
   }
 }
+
+// ensureOha installs oha, bm's load client, with Homebrew when it is missing,
+// so a first `bm load` needs no setup step.
+export async function ensureOha(info: (msg: string) => void): Promise<void> {
+  if (await which("oha")) return;
+  if (!(await which("brew"))) throw new CliError("oha (bm's load client) is not installed. Install it with `cargo install oha` or from https://github.com/hatoo/oha/releases.");
+  info("installing oha, bm's load client (brew install oha)…");
+  await run("brew", ["install", "oha"]);
+}

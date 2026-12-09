@@ -1,14 +1,14 @@
 import { UsageError } from "./errors.ts";
 
-// How a test sends its requests. Most are plain GETs that ApacheBench (ab)
-// sends. ab cannot vary the body or send PATCH with one, so the CRUD writes
-// use bm's own client (cli/loadgen), with the same connections and timing.
+// How a test sends its requests. Most are the same request over and over,
+// sent by oha. oha cannot vary the body per request, so the CRUD writes use
+// bm's own client (cli/loadgen), with the same connections and timing.
 export interface LoadTest {
   id: string;
   summary: string;
   // The path under the service, as shown by --dry-run; "{id}" is a seeded user.
   path: (opts: { cpuN: number }) => string;
-  // ab: POST this body (built by bodies.ts) instead of a GET.
+  // oha: POST this body (built by bodies.ts) instead of a GET.
   post?: "parse";
   // loadgen: the method and body template (see cli/loadgen/main.go).
   loadgen?: { method: string; body?: string };

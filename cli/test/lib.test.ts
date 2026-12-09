@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { test } from "node:test";
-import { abArgs, parseAb } from "../lib/ab.ts";
+import { ohaArgs, parseOha } from "../lib/oha.ts";
 import { UsageError } from "../lib/errors.ts";
 import { root } from "../lib/paths.ts";
 import { discoverServices, resolveServices, splitList } from "../lib/services.ts";
@@ -51,30 +51,33 @@ test("plan runs one service at a time, with the cpu n in the URL", () => {
   assert.match(plan(opts)[1]!.url, /\/users-rust\/users-rust\/cpu\?n=500$/);
 });
 
-test("abArgs uses keep-alive, a time limit and the CSV", () => {
-  assert.deepEqual(abArgs({ seconds: 30, concurrency: 10, csvPath: "/t.csv", url: "http://x/" }),
-    ["-k", "-q", "-t", "30", "-n", "100000000", "-c", "10", "-e", "/t.csv", "http://x/"]);
+test("ohaArgs runs for a time limit in JSON, POSTing a body file", () => {
+  assert.deepEqual(ohaArgs({ seconds: 30, concurrency: 10, url: "http://x/" }),
+    ["-z", "30s", "-c", "10", "--no-tui", "--output-format", "json", "http://x/"]);
+  assert.deepEqual(ohaArgs({ seconds: 5, concurrency: 2, url: "http://x/", post: "/b.json" }).slice(6, 12),
+    ["json", "-m", "POST", "-D", "/b.json", "-T"]);
 });
 
-test("parseAb reads the summary and fractional percentiles", () => {
-  const stdout = [
-    "Complete requests:      1200",
-    "Failed requests:        2",
-    "Non-2xx responses:      3",
-    "Requests per second:    400.50 [#/sec] (mean)",
-    "Time per request:       24.969 [ms] (mean)",
-    "Time per request:       2.497 [ms] (mean, across all concurrent requests)",
-  ].join("\n");
-  const csv = ["Percentage served,Time in ms", ...Array.from({ length: 101 }, (_, p) => `${p},${(p / 10).toFixed(3)}`)].join("\n");
-  const r = parseAb(stdout, csv);
-  assert.equal(r.requests, 1200);
+const ohaReport = (status: Record<string, number>, errors: Record<string, number> = {}) =>
+  JSON.stringify({
+    summary: { total: 30, slowest: 0.01, fastest: 0.0001, average: 0.0005, requestsPerSec: 400.5 },
+    latencyPercentiles: { p50: 0.0004, p75: 0.0006, p90: 0.0008, p95: 0.0009, p99: 0.002 },
+    statusCodeDistribution: status,
+    errorDistribution: errors,
+  });
+
+test("parseOha reads requests/s and latencies in ms; non-2xx and errors fail", () => {
+  const r = parseOha(ohaReport({ "200": 1190, "500": 3 }, { "aborted due to deadline": 10, "connection reset": 2 }));
+  assert.equal(r.requests, 1193);
   assert.equal(r.rps, 400.5);
   assert.equal(r.failed, 5);
-  assert.deepEqual(r.latencyMs, { min: 0, avg: 24.969, p50: 5, p75: 7.5, p90: 9, p95: 9.5, p99: 9.9, max: 10 });
+  assert.equal(r.latencyMs.p50, 0.4);
+  assert.equal(r.latencyMs.max, 10);
 });
 
-test("parseAb fails when ab aborted", () => {
-  assert.throws(() => parseAb("Test aborted after 10 failures\n", ""), /Test aborted after 10 failures/);
+test("parseOha fails when nothing answered or oha did not report", () => {
+  assert.throws(() => parseOha(ohaReport({}, { "connection refused": 9 })), /no responses: connection refused \(9\)/);
+  assert.throws(() => parseOha("error: bad url"), /oha did not report: error: bad url/);
 });
 
 test("firstDifference names the first differing line", () => {

@@ -46,8 +46,8 @@ result comes out this way: **[docs/results.md](docs/results.md)**.
 ## Quick start
 
 You need Encore, Go, Bun, Node, uv (it fetches Python 3.14) and Rust
-(`cargo`) on the PATH of the Encore daemon, and ApacheBench (`ab`, built
-into macOS). If you install a toolchain while the Encore daemon runs,
+(`cargo`) on the PATH of the Encore daemon. `bm load` installs its load
+client, [oha](https://github.com/hatoo/oha), with Homebrew the first time. If you install a toolchain while the Encore daemon runs,
 restart the daemon. To run `bm` from any folder, link it once (or use
 `./bm` from the repo root):
 
@@ -103,7 +103,7 @@ failure, 2 for bad flags and 130 after Ctrl-C.
 | `bm up` | Start the app (`encore run`) and the dashboard in the background; `--no-dashboard` skips the dashboard |
 | `bm down` | Stop the app and the dashboard |
 | `bm status` | Show which services answer (exit 1 if any is down) |
-| `bm load` | Load-test with ApacheBench, one language and one test at a time; `--dry-run` prints the plan, `--no-save` skips the database |
+| `bm load` | Load-test each service's own process with oha, one language and one test at a time (`--via app` goes through the app port instead); `--dry-run` prints the plan, `--no-save` skips the database |
 | `bm rerun --test <test>` | Run one benchmark again |
 | `bm history` | Latest 30 s result of each test, per language |
 | `bm ui` | Open the dashboard in the browser, starting it if needed |
@@ -166,8 +166,8 @@ Every service has the same endpoints, one per benchmark:
 Every language generates the same numbers and pixels from the same seed and
 formula, so the results are identical and `bm parity` compares them. For
 the CRUD tests, `bm load` keeps the same 100 users in every language's
-database, and deletes the ones `crud:create` makes. ApacheBench sends the
-same request over and over, so the writes (`crud:create`, `crud:update`,
+database, and deletes the ones `crud:create` makes. oha sends the same
+request over and over, so the writes (`crud:create`, `crud:update`,
 `crud:delete`) use bm's own load client instead (`cli/loadgen`, in Go),
 with the same connections and timing.
 

@@ -18,7 +18,7 @@ const clock = (secs: number) => {
 export function LivePanel({ live, onDismiss }: { live: LiveState; onDismiss: () => void }) {
   const running = live.status === "running";
   const now = useNow(running);
-  const perStep = live.seconds + 1; // ab's run plus the warm-up
+  const perStep = live.seconds + 1; // the test plus its warm-up
   const done = live.steps.filter((s) => s.status === "done" || s.status === "failed").length;
   const current = live.steps.find((s) => s.status === "running");
   const elapsed = current?.startedAt ? (now - Date.parse(current.startedAt)) / 1000 : 0;

@@ -131,7 +131,7 @@ export function startRun(r: RunRequest): number {
   return child.pid ?? 0;
 }
 
-// stopRun sends SIGTERM to the running bm load, which stops ab and releases
+// stopRun sends SIGTERM to the running bm load, which stops its load client and releases
 // its lock. Nothing is stored for a stopped run.
 export function stopRun(): boolean {
   const s = readLive();

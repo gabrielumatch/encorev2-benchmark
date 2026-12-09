@@ -1,8 +1,8 @@
-// loadgen is the load client bm uses for requests ApacheBench cannot make:
+// loadgen is the load client bm uses for requests oha cannot make:
 // a body that changes per request (unique usernames), PATCH with a body,
 // and one request per id. It runs -c workers on keep-alive connections and
 // prints one JSON document with the request count, req/s and the latency
-// percentiles, in the shape bm stores for ab.
+// percentiles, in the shape bm stores for oha.
 //
 //	loadgen -method POST -url 'http://host/users' -body '{"username":"u{n}"}' -c 10 -t 30 -ids-out ids.txt
 //	loadgen -method PATCH -url 'http://host/users/{id}' -body '{"username":"x{w}{flip}"}' -ids ids.txt

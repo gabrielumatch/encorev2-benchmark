@@ -1,10 +1,10 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
-import { abArgs, parseAb, type AbResult } from "../../lib/ab.ts";
+import { ohaArgs, parseOha, warmupArgs, type LoadResult } from "../../lib/oha.ts";
 import type { Command } from "../../lib/command.ts";
 import { CliError, UsageError } from "../../lib/errors.ts";
-import { answers, directUrl } from "../../lib/http.ts";
+import { answers, directUrl, processUrl } from "../../lib/http.ts";
 import { info } from "../../lib/log.ts";
 import { dbPath, machine, saveRun } from "../../lib/db.ts";
 import { implFor } from "../../lib/impl.ts";
@@ -14,9 +14,9 @@ import { Progress } from "../../lib/progress.ts";
 import { LiveStatus } from "../../lib/live.ts";
 import { bodies } from "../../lib/bodies.ts";
 import { loadgenBinary, seedUsers } from "../../lib/crud.ts";
-import { rssMb } from "../../lib/rss.ts";
+import { processAddr, rssMb } from "../../lib/rss.ts";
 import { discoverServices, resolveServices, splitList, type Service } from "../../lib/services.ts";
-import { requireTools, run } from "../../lib/spawn.ts";
+import { ensureOha, requireTools, run } from "../../lib/spawn.ts";
 import { loadTests, resolveTests, testGroups, type LoadTest } from "../../lib/tests.ts";
 
 const WARMUP_REQUESTS = 50;
@@ -27,9 +27,11 @@ export interface LoadOptions {
   seconds: number;
   concurrency: number;
   cpuN: number;
+  // process: straight to each service's process; app: through the app port.
+  via: "process" | "app";
 }
 
-export interface LoadRow extends AbResult {
+export interface LoadRow extends LoadResult {
   service: string;
   test: string;
   // Resident memory of the service process right after this test, in MB.
@@ -86,6 +88,12 @@ export function takeLoadLock(file = join(stateDir, "load.lock")): Disposable {
   return { [Symbol.dispose]: () => rmSync(file, { force: true }) };
 }
 
+function via(v: unknown): "process" | "app" {
+  const s = String(v ?? "process").toLowerCase();
+  if (s === "process" || s === "app") return s;
+  throw new UsageError(`--via must be process or app, not ${JSON.stringify(v)}`);
+}
+
 export function loadOptions(values: Record<string, unknown>): LoadOptions {
   return {
     services: resolveServices(splitList(values.services as string[]), discoverServices()),
@@ -93,13 +101,19 @@ export function loadOptions(values: Record<string, unknown>): LoadOptions {
     seconds: positiveInt("seconds", values.seconds, 3600),
     concurrency: positiveInt("concurrency", values.concurrency, 1000),
     cpuN: positiveInt("cpu-n", values["cpu-n"], 1000000),
+    via: via(values.via),
   };
 }
 
-// plan lists every (service, test) run, one service at a time.
-export function plan(opts: LoadOptions): { service: Service; test: LoadTest; url: string }[] {
+// plan lists every (service, test) run, one service at a time. addrs are the
+// services' process addresses, by name; without one, a service is reached
+// through the app port.
+export function plan(opts: LoadOptions, addrs: Record<string, string> = {}): { service: Service; test: LoadTest; url: string }[] {
   return opts.services.flatMap((service) =>
-    opts.tests.map((test) => ({ service, test, url: directUrl(service, test.path(opts)) })),
+    opts.tests.map((test) => {
+      const addr = addrs[service.name];
+      return { service, test, url: addr ? processUrl(service, addr, test.path(opts)) : directUrl(service, test.path(opts)) };
+    }),
   );
 }
 
@@ -120,7 +134,7 @@ export function formatRow(r: LoadRow): string {
 
 export const load: Command = {
   id: "load",
-  summary: "Load-test the benchmark endpoints with ApacheBench, one service and one test at a time",
+  summary: "Load-test the benchmark endpoints (oha), one service and one test at a time",
   effect: "read-only",
   usage: "bm load [--services <list>] [--tests <list>] [--seconds <n>] [--json] [--out <file>]",
   flags: {
@@ -132,6 +146,7 @@ export const load: Command = {
     json: { type: "boolean", description: "Print one JSON document on stdout instead of the table" },
     out: { type: "string", description: "Also write the JSON results to this file" },
     "dry-run": { type: "boolean", description: "Print the plan without running it" },
+    via: { type: "string", default: "process", description: "process: send the load straight to each service's process; app: through the app port (localhost:4000), which forwards every request" },
     "no-save": { type: "boolean", description: "Do not store the results in results/bench.db (for quick checks)" },
   },
   examples: [
@@ -162,7 +177,7 @@ export const load: Command = {
   },
   async run(values) {
     const opts = loadOptions(values);
-    const runs = plan(opts);
+    let runs = plan(opts);
     const perRun = opts.seconds + 1;
     info(`${runs.length} runs: ${opts.services.length} services × ${opts.tests.length} tests, ${opts.seconds}s each, concurrency ${opts.concurrency} (~${Math.ceil((runs.length * perRun) / 60)} min)`);
     if (values["dry-run"]) {
@@ -171,17 +186,27 @@ export const load: Command = {
     }
 
     await requireTools({
-      ab: "It ships with macOS; elsewhere install apache2-utils.",
       ...(opts.tests.some((t) => t.loadgen) ? { go: "The CRUD write tests build bm's load client (cli/loadgen) with Go." } : {}),
     });
+    await ensureOha(info);
     using _lock = takeLoadLock();
     for (const svc of opts.services) {
       if (!(await answers(svc))) throw new CliError(`${svc.id} is not answering. Start the app with \`bm up\` first.`);
     }
+    if (opts.via === "process") {
+      const addrs: Record<string, string> = {};
+      for (const svc of opts.services) {
+        const addr = await processAddr(svc);
+        if (!addr) throw new CliError(`could not find the port ${svc.id}'s process listens on. Use --via app to go through the app port instead.`);
+        addrs[svc.name] = addr;
+      }
+      runs = plan(opts, addrs);
+      info(`straight to each service's process: ${opts.services.map((s) => `${s.id} ${addrs[s.name]}`).join(", ")}`);
+    }
 
     const json = Boolean(values.json);
     const rows: LoadRow[] = [];
-    // A step that fails (the service stops answering, ab gives up) is
+    // A step that fails (the service stops answering, the client gives up) is
     // reported and skipped; the other steps still run and are stored.
     const stepErrors: { service: string; test: string; error: string }[] = [];
     const lang = (s: Service) => s.name.replace(/^users-/, "");
@@ -189,19 +214,18 @@ export const load: Command = {
     try {
       const progress = new Progress(runs.length, perRun);
       const tmp = mkdtempSync(join(tmpdir(), "bm-load-"));
-      const csvPath = join(tmp, "percentiles.csv");
       const loadgen = opts.tests.some((t) => t.loadgen) ? await loadgenBinary() : "";
       const runToken = Date.now().toString(36);
-      // Bodies for ab's POST tests, written once.
+      // Bodies for oha's POST tests, written once.
       const bodyFiles: Record<string, string> = {};
       for (const t of opts.tests) {
         if (t.post && !bodyFiles[t.post]) writeFileSync((bodyFiles[t.post] = join(tmp, `${t.post}.json`)), bodies[t.post]());
       }
       // runLoadgen runs bm's client and reads its JSON; ids feed {id}.
-      const runLoadgen = async (method: string, url: string, extra: string[]): Promise<AbResult> => {
+      const runLoadgen = async (method: string, url: string, extra: string[]): Promise<LoadResult> => {
         const out = await run(loadgen, ["-method", method, "-url", url, "-c", String(opts.concurrency), "-t", String(opts.seconds), ...extra], { allowFail: true });
         if (out.code !== 0) throw new Error(out.stderr.trim() || `loadgen exited ${out.code}`);
-        return JSON.parse(out.stdout) as AbResult;
+        return JSON.parse(out.stdout) as LoadResult;
       };
       if (!json) process.stdout.write(`${line(COLS)}\n`);
       try {
@@ -219,7 +243,7 @@ export const load: Command = {
           for (const r of svcRuns) {
             const next = runs[runs.indexOf(r) + 1];
             const url = r.url.replace("{id}", String(seeds[0] ?? ""));
-            let result: AbResult | undefined;
+            let result: LoadResult | undefined;
             try {
               if (r.test.id === "crud:delete" && !created) {
                 // Nothing to delete yet: create the users first, unmeasured.
@@ -242,10 +266,9 @@ export const load: Command = {
                 }
               } else {
                 const post = r.test.post ? bodyFiles[r.test.post] : undefined;
-                const postArgs = post ? ["-p", post, "-T", "application/json"] : [];
-                await run("ab", ["-k", "-q", "-n", String(WARMUP_REQUESTS), "-c", String(opts.concurrency), ...postArgs, url], { allowFail: true });
-                const ab = await run("ab", abArgs({ seconds: opts.seconds, concurrency: opts.concurrency, csvPath, url, post }), { allowFail: true });
-                result = parseAb(ab.stdout + ab.stderr, readFileSync(csvPath, "utf8"));
+                await run("oha", warmupArgs({ requests: WARMUP_REQUESTS, concurrency: opts.concurrency, url, post }), { allowFail: true });
+                const oha = await run("oha", ohaArgs({ seconds: opts.seconds, concurrency: opts.concurrency, url, post }), { allowFail: true });
+                result = parseOha(oha.stdout || oha.stderr);
               }
             } catch (err) {
               const error = (err as Error).message;
@@ -274,7 +297,7 @@ export const load: Command = {
       const doc = {
         ok: rows.every((r) => r.failed === 0) && stepErrors.length === 0,
         measuredAt: new Date().toISOString(),
-        config: { seconds: opts.seconds, concurrency: opts.concurrency, cpuN: opts.cpuN },
+        config: { seconds: opts.seconds, concurrency: opts.concurrency, cpuN: opts.cpuN, via: opts.via },
         results: rows,
         errors: stepErrors,
       };
@@ -283,7 +306,7 @@ export const load: Command = {
       if (!values["no-save"] && rows.length > 0) {
         const git = await gitState();
         const id = (runId = saveRun(
-          { measuredAt: doc.measuredAt, ...git, seconds: opts.seconds, concurrency: opts.concurrency, cpuN: opts.cpuN, machine: machine() },
+          { measuredAt: doc.measuredAt, ...git, seconds: opts.seconds, concurrency: opts.concurrency, cpuN: opts.cpuN, machine: machine(), route: opts.via },
           rows.map((r) => ({ ...r, lang: r.service.replace(/^users-/, ""), impl: implFor(r.test, r.service.replace(/^users-/, "")) })),
         ));
         info(`saved as run ${id} in ${relative(process.cwd(), dbPath) || dbPath}`);

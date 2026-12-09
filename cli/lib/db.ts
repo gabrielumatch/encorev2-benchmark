@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { cpus, totalmem } from "node:os";
 import { dirname, join } from "node:path";
 import { root } from "./paths.ts";
-import type { Latency } from "./ab.ts";
+import type { Latency } from "./oha.ts";
 
 // The benchmark results, committed with the repo so everyone (and the
 // dashboard) sees the same history. Plain SQLite in rollback-journal mode, so
@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS runs (
   concurrency   INTEGER NOT NULL,
   cpu_n         INTEGER NOT NULL,
   machine       TEXT,                      -- "Apple M5 Pro · 18 cores · 48 GB"
-  imported_from TEXT                       -- set for runs imported from older files
+  imported_from TEXT,                      -- set for runs imported from older files
+  route         TEXT NOT NULL DEFAULT 'app' -- 'process': straight to each service's process; 'app': through the app port
 );
 CREATE TABLE IF NOT EXISTS results (
   id        INTEGER PRIMARY KEY,
@@ -43,6 +44,9 @@ export function openDb(path = dbPath): DatabaseSync {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA journal_mode = DELETE; PRAGMA foreign_keys = ON;");
   db.exec(SCHEMA);
+  // Databases made before runs had a route went through the app port.
+  const cols = db.prepare("PRAGMA table_info(runs)").all() as { name: string }[];
+  if (!cols.some((c) => c.name === "route")) db.exec("ALTER TABLE runs ADD COLUMN route TEXT NOT NULL DEFAULT 'app'");
   return db;
 }
 
@@ -58,6 +62,7 @@ export interface RunMeta {
   cpuN: number;
   machine: string;
   importedFrom?: string;
+  route?: "process" | "app";
 }
 
 export interface ResultRow {
@@ -79,10 +84,10 @@ export function saveRun(meta: RunMeta, rows: ResultRow[], path = dbPath): number
     db.exec("BEGIN");
     const run = db
       .prepare(
-        `INSERT INTO runs (measured_at, git_sha, git_dirty, seconds, concurrency, cpu_n, machine, imported_from)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO runs (measured_at, git_sha, git_dirty, seconds, concurrency, cpu_n, machine, imported_from, route)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(meta.measuredAt, meta.gitSha, meta.gitDirty ? 1 : 0, meta.seconds, meta.concurrency, meta.cpuN, meta.machine, meta.importedFrom ?? null);
+      .run(meta.measuredAt, meta.gitSha, meta.gitDirty ? 1 : 0, meta.seconds, meta.concurrency, meta.cpuN, meta.machine, meta.importedFrom ?? null, meta.route ?? "app");
     const insert = db.prepare(
       `INSERT INTO results (run_id, service, lang, test, impl, requests, rps, failed,
          min_ms, avg_ms, p50_ms, p75_ms, p90_ms, p95_ms, p99_ms, max_ms, rss_mb)

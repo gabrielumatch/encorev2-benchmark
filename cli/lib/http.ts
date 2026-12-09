@@ -6,6 +6,10 @@ import type { Service } from "./services.ts";
 // /<service>/<the service's own path>, which starts with its name again.
 export const directUrl = (svc: Service, path: string): string => `${baseUrl}/${svc.name}/${svc.name}/${path}`;
 
+// processUrl reaches the service's own process at addr (see processAddr),
+// which serves its full path: /<service>/<path>.
+export const processUrl = (svc: Service, addr: string, path: string): string => `http://${addr}/${svc.name}/${path}`;
+
 export type Health = "up" | "busy" | "down";
 
 // probe asks the service's own /ping, on a new connection (agent: false).
