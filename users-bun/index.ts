@@ -1,13 +1,13 @@
 // A users CRUD API on Bun.serve, stored in Postgres. Same contract as every
 // users-* service (see the README at the app root).
 //
-//   GET    /users-typescript/users       list up to 100 users, by id
-//   POST   /users-typescript/users       create one from {"username": "...", "password": "..."}
-//   GET    /users-typescript/users/:id   get one
-//   PATCH  /users-typescript/users/:id   update {"username": "...", "password": "..."}, either field optional
-//   DELETE /users-typescript/users/:id   delete one
+//   GET    /users-bun/users       list up to 100 users, by id
+//   POST   /users-bun/users       create one from {"username": "...", "password": "..."}
+//   GET    /users-bun/users/:id   get one
+//   PATCH  /users-bun/users/:id   update {"username": "...", "password": "..."}, either field optional
+//   DELETE /users-bun/users/:id   delete one
 //
-// Benchmark endpoints: /users-typescript/ping, /json and /cpu (see bench/, one file each).
+// Benchmark endpoints: /users-bun/ping, /json and /cpu (see bench/, one file each).
 import { listenAddr, start } from "@encore.dev/sdk";
 import { config } from "@encore.dev/sdk/config";
 import log from "@encore.dev/sdk/log";
@@ -18,10 +18,10 @@ import { cpu } from "./bench/cpu";
 import { jsonItems } from "./bench/json";
 import { ping } from "./bench/ping";
 
-const prefix = "/users-typescript/users";
+const prefix = "/users-bun/users";
 
 // Encore provisions the database and applies ./migrations before starting.
-const db = new Database("users_typescript", { migrations: "./migrations" });
+const db = new Database("users_bun", { migrations: "./migrations" });
 
 // Read from settings.config.toml.
 interface Settings {
@@ -180,9 +180,9 @@ async function route(req: Request): Promise<Response> {
   const url = new URL(req.url);
   const { pathname } = url;
   if (req.method === "GET") {
-    if (pathname === "/users-typescript/ping") return ping();
-    if (pathname === "/users-typescript/json") return jsonItems();
-    if (pathname === "/users-typescript/cpu") return cpu(url);
+    if (pathname === "/users-bun/ping") return ping();
+    if (pathname === "/users-bun/json") return jsonItems();
+    if (pathname === "/users-bun/cpu") return cpu(url);
   }
   if (pathname === prefix) {
     if (req.method === "GET") return listUsers();

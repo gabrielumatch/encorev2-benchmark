@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "users_typescript",
+      "name": "users_bun",
       "dependencies": {
         "@encore.dev/sdk": "2.0.4",
       },

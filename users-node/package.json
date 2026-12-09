@@ -1,0 +1,19 @@
+{
+  "name": "users_node",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node index.ts",
+    "test": "node --test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@encore.dev/sdk": "2.0.4",
+    "bcrypt": "^6.0.0"
+  },
+  "devDependencies": {
+    "@types/bcrypt": "^6.0.0",
+    "@types/node": "^25.0.0",
+    "typescript": "^7.0.2"
+  }
+}

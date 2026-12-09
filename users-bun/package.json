@@ -1,5 +1,5 @@
 {
-  "name": "users_typescript",
+  "name": "users_bun",
   "private": true,
   "type": "module",
   "scripts": {

@@ -1,6 +1,6 @@
 import { json } from "./respond";
 
-// GET /users-typescript/json builds 1000 objects on every request and
+// GET /users-bun/json builds 1000 objects on every request and
 // serializes them: allocation and JSON encoding.
 export function jsonItems(): Response {
   const items = [];

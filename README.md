@@ -1,18 +1,20 @@
 # encorev2: users CRUD benchmark
 
-The same users CRUD in four services, one per Encore language. Each runs on the
-usual framework for its language, and each has its own Postgres database:
+The same users CRUD in five services: one per Encore language, with
+TypeScript on both Bun and Node. Each runs on the usual framework for its
+language or runtime, and each has its own Postgres database:
 
 | Service            | Language   | Server                 | Database           |
 |--------------------|------------|------------------------|--------------------|
 | `users-go`         | Go         | `net/http` (ServeMux)  | `users_go`         |
-| `users-typescript` | TypeScript | `Bun.serve` (Bun)      | `users_typescript` |
+| `users-bun`        | TypeScript | `Bun.serve` (Bun)      | `users_bun`        |
+| `users-node`       | TypeScript | `node:http` (Node)     | `users_node`       |
 | `users-python`     | Python     | FastAPI                | `users_python`     |
 | `users-rust`       | Rust       | Axum                   | `users_rust`       |
 
 Every service is exposed through the `api` gateway (`gateway/`).
 
-## Contract (identical in all four)
+## Contract (identical in all five)
 
 `<svc>` is the service name, e.g. `users-go`.
 
@@ -36,11 +38,13 @@ Every service is exposed through the `api` gateway (`gateway/`).
   - 409 when the username is taken.
 - A field set to `null` counts as absent, and unknown fields are ignored.
 - Passwords are hashed with bcrypt, off the event loop or async runtime: a
-  thread in Python, `spawn_blocking` in Rust, and Bun's worker in TypeScript.
+  thread in Python, `spawn_blocking` in Rust, Bun's worker thread in
+  `users-bun`, and libuv's thread pool (the native `bcrypt` package) in
+  `users-node`.
   The cost is the `bcrypt_cost` value in each service's `settings.config.toml`
   (default 10), and changes apply while the app runs. A lower cost, such as 4,
   makes the benchmark measure the stack and the database instead of bcrypt.
-  Keep the same value in all four.
+  Keep the same value in all five.
 
 The schema is `migrations/1_create_users.up.sql`, byte-identical in every
 service (`src/migrations/` in Rust).
@@ -51,7 +55,7 @@ service (`src/migrations/` in Rust).
 encore run
 ```
 
-Requires Go, Bun, uv (it fetches Python 3.14) and Rust (`cargo`) on the PATH
+Requires Go, Bun, Node, uv (it fetches Python 3.14) and Rust (`cargo`) on the PATH
 of the Encore daemon. If you install a toolchain while the daemon is running,
 restart the daemon.
 
@@ -104,7 +108,8 @@ reports each service process's resident memory after its run.
 Measured on 2026-12-09 on an Apple M5 Pro (18 cores, 48 GB) under
 `encore run`. `bench/load.sh` ran one service at a time and one test at a
 time, each for **30 s** with 10 concurrent keep-alive connections, after 50
-warm-up requests. No request failed. Each test made between about 20,000
+warm-up requests. Bun and Node were measured together in a later run, after
+the TypeScript service was split into `users-bun` and `users-node`. No request failed. Each test made between about 20,000
 (Python `/cpu`) and 1.6 million (Rust `/ping`) requests.
 
 Latencies are in milliseconds. They come from the CSV that `ab -e` writes,
@@ -123,6 +128,7 @@ Three factors apply to every result below:
   | Go | up to all 18 | The scheduler spreads goroutines over every core (`GOMAXPROCS` = 18) |
   | Rust | up to all 18 | Tokio's multi-thread runtime starts one worker thread per core |
   | Bun | 1 | JavaScript runs on one thread, with one event loop |
+  | Node | 1 | Same model as Bun: one JavaScript thread, one event loop |
   | Python | 1 | One process with asyncio, and the GIL rules out parallel Python code |
 
   This table describes how each runtime works. CPU use was not measured
@@ -138,8 +144,8 @@ Three factors apply to every result below:
   Compare services by p50 through p99.
 
 Throughput matched earlier 2 s runs within about 10%, except Bun's, which
-had scored 42,612 req/s on `ping` and 7,478 on `json` in its first 2 s run.
-The 30 s figures below are the ones to use.
+moves the most between runs: on `json`, its two 30 s runs gave 4,554 and
+5,685 req/s. The tables use Bun's later run, measured alongside Node.
 
 ### 1. HTTP overhead: `GET /ping`
 
@@ -147,7 +153,8 @@ The 30 s figures below are the ones to use.
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | Rust | 52,887 | 0.07 | 0.19 | 0.18 | 0.21 | 0.25 | 0.28 | 0.35 | 9.03 |
 | Go | 31,140 | 0.09 | 0.32 | 0.29 | 0.41 | 0.49 | 0.56 | 0.70 | 7.84 |
-| Bun | 29,036 | 0.07 | 0.34 | 0.30 | 0.40 | 0.52 | 0.62 | 1.19 | 3.50 |
+| Bun | 28,589 | 0.06 | 0.35 | 0.30 | 0.40 | 0.52 | 0.63 | 1.24 | 3.43 |
+| Node | 18,819 | 0.09 | 0.53 | 0.46 | 0.64 | 0.87 | 1.01 | 1.39 | 4.96 |
 | Python | 14,737 | 0.16 | 0.68 | 0.66 | 0.78 | 0.90 | 0.98 | 1.17 | 2.40 |
 
 **What it measures.** The response is `{"ok":true}`, so the request does
@@ -156,10 +163,12 @@ request, routing it, Encore's tracing, and writing the response.
 
 **Why these results.** Axum on Hyper (Rust) has a very lean HTTP path, and
 its curve is also the tightest: p99 is only twice p50. Go's `net/http` and
-`Bun.serve` tie up to p75. Past that, Bun's tail grows (p99 1.19 ms against
+`Bun.serve` tie up to p75. Past that, Bun's tail grows (p99 1.24 ms against
 Go's 0.70 ms): with a single thread, any pause, such as a garbage
-collection, delays every request waiting behind it. Python handles every
-request with interpreted code (the ASGI layers, FastAPI's router and
+collection, delays every request waiting behind it. Node uses the same
+model as Bun but answers a third fewer requests: Bun's HTTP server is native
+code, while `node:http` builds its request and response objects, headers
+and streams in JavaScript. Python handles every request with interpreted code (the ASGI layers, FastAPI's router and
 Starlette's response objects), so even its p50 is more than twice Go's.
 Rust is probably capped here by `ab` and the proxy rather than by its own
 speed.
@@ -170,7 +179,8 @@ speed.
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | Rust | 17,109 | 0.33 | 0.58 | 0.56 | 0.64 | 0.74 | 0.81 | 0.96 | 9.44 |
 | Go | 6,307 | 0.35 | 1.58 | 1.50 | 1.94 | 2.31 | 2.56 | 3.13 | 26.72 |
-| Bun | 4,554 | 0.29 | 2.20 | 1.99 | 2.46 | 3.37 | 3.98 | 5.00 | 9.22 |
+| Bun | 5,685 | 0.19 | 1.76 | 1.50 | 2.14 | 2.77 | 3.32 | 4.87 | 13.82 |
+| Node | 4,346 | 0.62 | 2.30 | 1.98 | 2.46 | 3.47 | 4.06 | 5.44 | 237.34 |
 | Python | 1,415 | 1.20 | 7.07 | 6.91 | 7.30 | 7.83 | 8.30 | 9.49 | 12.12 |
 
 **What it measures.** Each request builds 1000 objects and serializes them
@@ -184,11 +194,13 @@ Go's p50. Go's `encoding/json` reads struct tags through reflection at
 runtime, which costs more. It also allocates a lot, so the garbage collector
 spreads Go's latencies: p99 is twice p50, and the 26.72 ms `max` is most
 likely a collection. Bun builds the objects in JavaScriptCore's JIT and
-serializes them with native `JSON.stringify`. Its fastest request (0.29 ms)
-is the quickest of all four, but everything runs on one thread, so requests
-queue and its p90–p99 grow the fastest. Python creates 1000 dicts in
-interpreted code, then `json.dumps` walks them object by object: 3 to 12
-times slower than the others.
+serializes them with native `JSON.stringify`. Its fastest request (0.19 ms)
+is the quickest of all, but everything runs on one thread, so requests queue
+and its p90–p99 grow quickly. Node does the same work in V8 and comes close
+to Bun up to p99. Its 237 ms `max` was a single pause, most likely a major
+garbage collection of V8's heap, which had grown to about 250 MB (see
+Memory). Python creates 1000 dicts in interpreted code, then `json.dumps`
+walks them object by object: 3 to 12 times slower than the others.
 
 ### 3. Raw CPU: `GET /cpu?n=10000`
 
@@ -196,7 +208,8 @@ times slower than the others.
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | Rust | 38,496 | 0.11 | 0.26 | 0.25 | 0.29 | 0.34 | 0.38 | 0.47 | 10.18 |
 | Go | 21,835 | 0.13 | 0.46 | 0.45 | 0.56 | 0.67 | 0.75 | 0.94 | 12.88 |
-| Bun | 12,572 | 0.12 | 0.80 | 0.68 | 0.92 | 1.28 | 1.50 | 2.00 | 7.39 |
+| Bun | 12,185 | 0.12 | 0.82 | 0.70 | 0.94 | 1.31 | 1.55 | 2.05 | 4.99 |
+| Node | 7,574 | 0.23 | 1.32 | 1.15 | 1.41 | 2.04 | 2.35 | 3.00 | 19.25 |
 | Python | 653 | 2.25 | 15.30 | 15.08 | 15.59 | 16.31 | 16.93 | 18.92 | 23.35 |
 
 **What it measures.** Each request counts the primes up to 10,000 by trial
@@ -211,11 +224,17 @@ I/O and no libraries: the language and its compiler or VM alone.
   (0.12 ms) equals Go's (0.13 ms), so once compiled, the code runs about as
   fast. Its average is almost twice Go's because all 10 connections share
   one core and queue behind each other.
+- **Node** also JIT-compiles the loop, with V8, and also runs on one core,
+  yet it handles 38% fewer requests than Bun and its fastest request takes
+  twice as long (0.23 ms against 0.12 ms). Part of that gap is the slower
+  `node:http` layer measured in `ping`. The rest is how each engine compiled
+  this loop: JavaScriptCore produced faster code for this integer-heavy loop
+  than V8 did. That holds for this loop, not for JavaScript in general.
 - **Python** interprets each operation (`%`, `*`, `+=`, comparisons) as a
   separate bytecode on generic integer objects. Its fastest request,
   2.25 ms, is roughly the cost of the computation itself, about 20 times
   Rust's or Go's. With one core under the GIL, the 10 connections queue, so a
-  typical request waits about 15 ms. That puts it 19 to 59 times behind the
+  typical request waits about 15 ms. That puts it 12 to 59 times behind the
   others in throughput, the clearest gap between the languages in this
   benchmark.
 
@@ -225,30 +244,36 @@ Rust or Go, so the proxy still weighs a lot for them.
 
 ### 4. Memory: process RSS after the load
 
-| Service | RSS after the 30 s run | Range over 3 runs |
+| Service | RSS after the latest 30 s run | Range over all runs |
 |---|---:|---:|
 | Python | 51 MB | 51–100 MB |
 | Rust | 61 MB | 61–92 MB |
 | Go | 91 MB | 83–91 MB |
-| Bun | 137 MB | 137–172 MB |
+| Bun | 154 MB | 137–172 MB |
+| Node | 249 MB | one run |
 
 **What it measures.** The resident memory of each service process after its
-tests. The range covers the two 2 s runs and the 30 s run.
+tests. For Bun, the latest run and the range over four runs. For the others,
+the 30 s run and the range over three runs (the two 2 s runs and the 30 s
+run).
 
-**Why these results.** All four load Encore's native runtime, which likely
+**Why these results.** All five load Encore's native runtime, which likely
 accounts for most of the baseline. That would explain why Rust and Go, which
 usually need only a few MB on their own, use 60–90 MB here. The figures move
 by tens of MB between runs, because each runtime returns freed memory to the
 system at its own moments. So read this table as a ranking, not as exact
-values. Only Bun is clearly the heaviest in every run: it adds the
-JavaScriptCore engine, its JIT-compiled code and a garbage-collected heap
-that grows under load.
+values. The two JavaScript runtimes are clearly the heaviest: each adds its
+engine, its JIT-compiled code and a garbage-collected heap that grows under
+load. Node is the largest at about 250 MB. V8 lets its heap grow a lot before
+a major collection, which is also why Node had the slowest single request
+(237 ms) in `json`.
 
 ### 5. Startup: build done to ready, from the `encore run` log
 
 | Service | Startup |
 |---|---:|
 | Bun | 0.11 s |
+| Node | 0.21 s |
 | Python | 0.47 s |
 | Go | 0.52 s |
 | Rust | 0.58 s |
@@ -258,7 +283,8 @@ answers. It includes Encore initializing its runtime and connecting to
 Postgres.
 
 **Why these results.** Bun runs the TypeScript directly, and its startup is
-very short. Python's time goes into importing FastAPI, Pydantic and the
+very short. Node also runs the TypeScript directly, by stripping the types,
+and takes about twice as long. Python's time goes into importing FastAPI, Pydantic and the
 Encore SDK. For Go and Rust, Encore's step includes preparing and launching
 the binary, so these numbers mostly measure Encore's dev tooling. The
 compiled binaries start faster than this when run directly, and their build
@@ -274,13 +300,16 @@ Five sequential requests with `bcrypt_cost = 10`:
 | Bun | ~46 ms |
 | Python | ~47 ms |
 | Go | ~50 ms |
+| Node | ~54 ms |
 
 **What it measures.** One realistic write: validating the input, hashing the
 new password with bcrypt, and running an `UPDATE` in Postgres.
 
-**Why these results.** All four are tied. bcrypt at cost 10 takes about
-40 ms in every language, and in all four it runs in native code: Go's
-`x/crypto`, Rust's `bcrypt` crate, Bun's built-in native version and Python's
+**Why these results.** All five are close: Node is about 8 ms slower, the
+others are within 4 ms of each other. bcrypt at cost 10 takes about
+40 ms in every language, and in all five it runs in native code: Go's
+`x/crypto`, Rust's `bcrypt` crate, Bun's built-in native version, the native `bcrypt` package on Node, and
+Python's
 Rust-based extension. When a request is dominated by a fixed-cost algorithm
 or by the database, the language barely shows, which is why tests 1–3 leave
 bcrypt and Postgres out. Rust took ~170 ms before `opt-level = 3`, because the

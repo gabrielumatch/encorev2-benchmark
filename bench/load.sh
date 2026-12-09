@@ -19,7 +19,7 @@ cpu_n=${CPU_N:-10000}
 base=${BASE_URL:-http://127.0.0.1:4000}
 root=$(cd "$(dirname "$0")/.." && pwd)
 services=("$@")
-[[ ${#services[@]} -gt 0 ]] || services=(users-go users-typescript users-python users-rust)
+[[ ${#services[@]} -gt 0 ]] || services=(users-go users-bun users-node users-python users-rust)
 tests=(ping json "cpu?n=$cpu_n")
 
 # rss_mb <svc>: resident memory of the service's own process, in MB.
@@ -27,10 +27,11 @@ rss_mb() {
   local svc=$1 pid=""
   case $svc in
     users-go | users-rust) pid=$(pgrep -f "/$svc/service-" | head -1 || true) ;;
-    users-typescript) pid=$(pgrep -f "bun run index.ts" | head -1 || true) ;;
+    users-bun) pid=$(pgrep -f "bun run index.ts" | head -1 || true) ;;
+    users-node) pid=$(pgrep -f "node index.ts" | head -1 || true) ;;
     users-python) pid=$(pgrep -f "Python main.py" | head -1 || true) ;;
   esac
-  # The TypeScript and Python commands are generic: check the working directory.
+  # The Bun, Node and Python commands are generic: check the working directory.
   if [[ -n $pid && $svc != users-go && $svc != users-rust ]]; then
     lsof -a -d cwd -p "$pid" -Fn 2>/dev/null | grep -q "^n$root/$svc\$" || pid=""
   fi

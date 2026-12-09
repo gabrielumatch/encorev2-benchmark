@@ -1,0 +1,16 @@
+{
+  "$schema": "https://encore.dev/schemas/service.schema.json",
+  "name": "users-node",
+  "lang": "typescript",
+  "runtime": "node",
+  "entry": "index.ts",
+  "api": {
+    "specs": [
+      { "type": "http", "prefix": "/users-node", "name": "users_node" }
+    ],
+    "expose": [
+      { "gateway": "api", "path": "/users-node" },
+      { "gateway": "api", "path": "/users-node/{*rest}" }
+    ]
+  }
+}
