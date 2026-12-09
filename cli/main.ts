@@ -12,7 +12,7 @@ import { accent, bold, dim, error, info, step, visibleLength } from "./lib/log.t
 import { root } from "./lib/paths.ts";
 import { discoverServices } from "./lib/services.ts";
 import { loadTests } from "./lib/tests.ts";
-import { Back, Cancelled, eraseLines, interactive, select } from "./lib/prompt.ts";
+import { Back, Cancelled, eraseLines, interactive, releaseInput, select } from "./lib/prompt.ts";
 import { allUp, appState, statusLine } from "./lib/state.ts";
 import { up } from "./commands/up/index.ts";
 import { children } from "./lib/spawn.ts";
@@ -38,7 +38,13 @@ export async function main(argv: string[]): Promise<number> {
   const [first, ...rest] = argv;
   // No command on a terminal: the menu. Without one (pipes, CI, agents): the
   // help, and exit 2, so nothing waits for input.
-  if (first === undefined && interactive()) return menu();
+  if (first === undefined && interactive()) {
+    try {
+      return await menu();
+    } finally {
+      releaseInput();
+    }
+  }
   if (first === undefined || first === "--help" || first === "-h") {
     process.stdout.write(mainHelp());
     return first === undefined ? 2 : 0;

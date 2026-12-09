@@ -1,3 +1,4 @@
+import { appendFileSync } from "node:fs";
 import { emitKeypressEvents } from "node:readline";
 import { accent, bold, dim, visibleLength } from "./log.ts";
 
@@ -63,6 +64,7 @@ export function listKey(s: ListState, key: Key): ListState {
       return { ...s, selected: s.selected.map(() => !all) };
     }
     case "return":
+    case "enter":
       // A multi-select needs at least one item.
       if (s.multi && !s.selected.some(Boolean)) return s;
       return { ...s, done: true };
@@ -71,24 +73,43 @@ export function listKey(s: ListState, key: Key): ListState {
   }
 }
 
+// One keypress reader for the whole session. Prompts take turns as its
+// listener; stdin is never paused between them, so no keypress is lost when
+// one prompt ends and the next begins. releaseInput() lets the process exit.
+let reader: ((key: Key) => void) | undefined;
+let readerReady = false;
+
+function ensureReader(): void {
+  if (readerReady) return;
+  readerReady = true;
+  emitKeypressEvents(process.stdin);
+  process.stdin.on("keypress", (sequence: string, key: Key | undefined) => {
+    const k = key ?? { sequence };
+    if (process.env.BM_DEBUG_KEYS) appendFileSync(process.env.BM_DEBUG_KEYS, `${JSON.stringify({ sequence, key: k, listening: Boolean(reader) })}\n`);
+    reader?.(k);
+  });
+}
+
+export function releaseInput(): void {
+  if (readerReady) process.stdin.pause();
+}
+
 // readKeys feeds keypresses to onKey until it returns true, with the terminal
 // in raw mode, and always restores it.
 function readKeys(onKey: (key: Key) => boolean): Promise<void> {
   return new Promise((resolve, reject) => {
-    const stdin = process.stdin;
-    emitKeypressEvents(stdin);
-    stdin.setRawMode(true);
-    stdin.resume();
+    ensureReader();
+    process.stdin.setRawMode(true);
+    process.stdin.resume();
     process.stderr.write("\x1b[?25l"); // hide the cursor
     const cleanup = () => {
-      stdin.off("keypress", handler);
-      stdin.setRawMode(false);
-      stdin.pause();
+      reader = undefined;
+      process.stdin.setRawMode(false);
       process.stderr.write("\x1b[?25h");
     };
-    const handler = (_: string, key: Key) => {
+    reader = (key) => {
       try {
-        if (onKey(key ?? {})) {
+        if (onKey(key)) {
           cleanup();
           resolve();
         }
@@ -97,7 +118,6 @@ function readKeys(onKey: (key: Key) => boolean): Promise<void> {
         reject(err);
       }
     };
-    stdin.on("keypress", handler);
   });
 }
 
@@ -214,7 +234,7 @@ export async function input(message: string, def: string, validate: (v: string) 
       paint.clear();
       throw new Cancelled();
     }
-    if (key.name === "return") {
+    if (key.name === "return" || key.name === "enter") {
       problem = validate(value || def);
       if (!problem) return true;
     } else if (key.name === "backspace") {
