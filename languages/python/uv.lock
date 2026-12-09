@@ -372,6 +372,7 @@ dependencies = [
     { name = "encore-dev" },
     { name = "fastapi" },
     { name = "pillow" },
+    { name = "pydantic" },
 ]
 
 [package.dev-dependencies]
@@ -385,6 +386,7 @@ requires-dist = [
     { name = "encore-dev", specifier = "==2.0.4" },
     { name = "fastapi", specifier = ">=0.165" },
     { name = "pillow", specifier = ">=13.0.0" },
+    { name = "pydantic", specifier = ">=2" },
 ]
 
 [package.metadata.requires-dev]

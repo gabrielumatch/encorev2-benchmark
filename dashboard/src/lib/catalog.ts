@@ -14,7 +14,9 @@ export const LANG_LABEL: Record<string, string> = {
 export const TESTS = [
   "ping",
   "json",
+  "parse",
   "cpu",
+  "regex",
   "sort:merge",
   "sort:builtin",
   "search:linear",
@@ -22,19 +24,32 @@ export const TESTS = [
   "search:hash",
   "image:resize",
   "image:blur",
+  "crud:create",
+  "crud:read",
+  "crud:list",
+  "crud:update",
+  "crud:delete",
 ] as const;
 
 export const GROUPS: { label: string; tests: string[] }[] = [
-  { label: "HTTP", tests: ["ping", "json"] },
-  { label: "CPU", tests: ["cpu"] },
+  { label: "HTTP", tests: ["ping", "json", "parse"] },
+  { label: "CPU", tests: ["cpu", "regex"] },
   { label: "Sort", tests: ["sort:merge", "sort:builtin"] },
   { label: "Search", tests: ["search:linear", "search:binary", "search:hash"] },
   { label: "Image", tests: ["image:resize", "image:blur"] },
+  { label: "CRUD on Postgres", tests: ["crud:create", "crud:read", "crud:list", "crud:update", "crud:delete"] },
 ];
 
 export const TEST_SUMMARY: Record<string, string> = {
   ping: "HTTP overhead: {\"ok\":true}",
   json: "serialize 1000 objects",
+  parse: "decode and check a 106 KB JSON body (POST)",
+  regex: "find e-mails and timestamps in 100 KB of log text",
+  "crud:create": "create a user: bcrypt hash and INSERT",
+  "crud:read": "read one user by id",
+  "crud:list": "list the first 100 users",
+  "crud:update": "rename a user (no password)",
+  "crud:delete": "delete the users crud:create made",
   cpu: "count primes by trial division",
   "sort:merge": "hand-written merge sort, 10k numbers",
   "sort:builtin": "standard library sort, 10k numbers",

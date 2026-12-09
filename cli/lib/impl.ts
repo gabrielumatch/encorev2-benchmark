@@ -14,7 +14,19 @@ const stdlib: Record<string, string> = {
   "search:hash": "stdlib hash set",
 };
 
+const regex: Record<string, string> = { go: "regexp", bun: "RegExp", node: "RegExp", python: "re", rust: "regex crate" };
+const parse: Record<string, string> = {
+  go: "encoding/json",
+  bun: "JSON.parse + checks",
+  node: "JSON.parse + checks",
+  python: "pydantic",
+  rust: "serde_json",
+};
+
 export function implFor(test: string, lang: string): string {
   if (test === "image:resize") return nativeResize[lang] ?? "hand";
+  if (test === "regex") return regex[lang] ?? "hand";
+  if (test === "parse") return parse[lang] ?? "hand";
+  if (test.startsWith("crud:")) return "Postgres";
   return stdlib[test] ?? "hand";
 }

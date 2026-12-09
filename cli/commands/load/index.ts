@@ -12,10 +12,12 @@ import { root, stateDir } from "../../lib/paths.ts";
 import { duration, multiselect, steps } from "../../lib/prompt.ts";
 import { Progress } from "../../lib/progress.ts";
 import { LiveStatus } from "../../lib/live.ts";
+import { bodies } from "../../lib/bodies.ts";
+import { loadgenBinary, seedUsers } from "../../lib/crud.ts";
 import { rssMb } from "../../lib/rss.ts";
 import { discoverServices, resolveServices, splitList, type Service } from "../../lib/services.ts";
 import { requireTools, run } from "../../lib/spawn.ts";
-import { loadTests, resolveTests, type LoadTest } from "../../lib/tests.ts";
+import { loadTests, resolveTests, testGroups, type LoadTest } from "../../lib/tests.ts";
 
 const WARMUP_REQUESTS = 50;
 
@@ -123,7 +125,7 @@ export const load: Command = {
   usage: "bm load [--services <list>] [--tests <list>] [--seconds <n>] [--json] [--out <file>]",
   flags: {
     services: { type: "string", short: "s", multiple: true, description: "Services to test, by folder or name (comma list or repeated). Default: all" },
-    tests: { type: "string", short: "t", multiple: true, description: `Tests or groups to run (${loadTests.map((t) => t.id).join(", ")}; groups: sort, search, image). Default: all` },
+    tests: { type: "string", short: "t", multiple: true, description: `Tests or groups to run (${loadTests.map((t) => t.id).join(", ")}; groups: ${testGroups.join(", ")}). Default: all` },
     seconds: { type: "string", default: "30", description: "Length of each test" },
     concurrency: { type: "string", short: "c", default: "10", description: "Concurrent keep-alive connections" },
     "cpu-n": { type: "string", default: "10000", description: "n for the cpu test" },
@@ -168,7 +170,10 @@ export const load: Command = {
       return 0;
     }
 
-    await requireTools({ ab: "It ships with macOS; elsewhere install apache2-utils." });
+    await requireTools({
+      ab: "It ships with macOS; elsewhere install apache2-utils.",
+      ...(opts.tests.some((t) => t.loadgen) ? { go: "The CRUD write tests build bm's load client (cli/loadgen) with Go." } : {}),
+    });
     using _lock = takeLoadLock();
     for (const svc of opts.services) {
       if (!(await answers(svc))) throw new CliError(`${svc.id} is not answering. Start the app with \`bm up\` first.`);
@@ -182,27 +187,75 @@ export const load: Command = {
       const progress = new Progress(runs.length, perRun);
       const tmp = mkdtempSync(join(tmpdir(), "bm-load-"));
       const csvPath = join(tmp, "percentiles.csv");
+      const loadgen = opts.tests.some((t) => t.loadgen) ? await loadgenBinary() : "";
+      const runToken = Date.now().toString(36);
+      // Bodies for ab's POST tests, written once.
+      const bodyFiles: Record<string, string> = {};
+      for (const t of opts.tests) {
+        if (t.post && !bodyFiles[t.post]) writeFileSync((bodyFiles[t.post] = join(tmp, `${t.post}.json`)), bodies[t.post]());
+      }
+      // runLoadgen runs bm's client and reads its JSON; ids feed {id}.
+      const runLoadgen = async (method: string, url: string, extra: string[]): Promise<AbResult> => {
+        const out = await run(loadgen, ["-method", method, "-url", url, "-c", String(opts.concurrency), "-t", String(opts.seconds), ...extra], { allowFail: true });
+        if (out.code !== 0) throw new Error(out.stderr.trim() || `loadgen exited ${out.code}`);
+        return JSON.parse(out.stdout) as AbResult;
+      };
       if (!json) process.stdout.write(`${line(COLS)}\n`);
       try {
         for (const svc of opts.services) {
-          for (const r of runs.filter((x) => x.service === svc)) {
+          const svcRuns = runs.filter((x) => x.service === svc);
+          // The CRUD tests share 100 seeded users; created ones are deleted
+          // by crud:delete, or after the service's tests.
+          const seeds = svcRuns.some((r) => r.test.crud) ? await seedUsers(svc) : [];
+          const seedFile = join(tmp, `seeds-${svc.name}.txt`);
+          writeFileSync(seedFile, seeds.slice(0, opts.concurrency).join("\n"));
+          const createdFile = join(tmp, `created-${svc.name}.txt`);
+          let created = false;
+          const createArgs = (t: LoadTest) => ["-body", t.loadgen!.body!.replace("{run}", runToken), "-ids-out", createdFile];
+          const createTest = loadTests.find((t) => t.id === "crud:create")!;
+          for (const r of svcRuns) {
             const next = runs[runs.indexOf(r) + 1];
-            progress.start(`${svc.id} ${r.test.id}`, next && `${next.service.id} ${next.test.id}`);
-            live.start(runs.indexOf(r));
-            await run("ab", ["-k", "-q", "-n", String(WARMUP_REQUESTS), "-c", String(opts.concurrency), r.url], { allowFail: true });
-            const ab = await run("ab", abArgs({ seconds: opts.seconds, concurrency: opts.concurrency, csvPath, url: r.url }), { allowFail: true });
-            progress.finish();
+            const url = r.url.replace("{id}", String(seeds[0] ?? ""));
             let result: AbResult;
             try {
-              result = parseAb(ab.stdout + ab.stderr, readFileSync(csvPath, "utf8"));
+              if (r.test.id === "crud:delete" && !created) {
+                // Nothing to delete yet: create the users first, unmeasured.
+                info(`${svc.id}: creating users for crud:delete first (not measured)`);
+                await runLoadgen("POST", directUrl(svc, createTest.path(opts)), createArgs(createTest));
+                created = true;
+              }
+              progress.start(`${svc.id} ${r.test.id}`, next && `${next.service.id} ${next.test.id}`);
+              live.start(runs.indexOf(r));
+              if (r.test.loadgen) {
+                const { method, body } = r.test.loadgen;
+                if (r.test.id === "crud:create") {
+                  result = await runLoadgen(method, r.url, createArgs(r.test));
+                  created = true;
+                } else if (r.test.id === "crud:delete") {
+                  result = await runLoadgen(method, r.url, ["-ids", createdFile, "-each"]);
+                  created = false;
+                } else {
+                  result = await runLoadgen(method, r.url, ["-ids", seedFile, ...(body ? ["-body", body] : [])]);
+                }
+              } else {
+                const post = r.test.post ? bodyFiles[r.test.post] : undefined;
+                const postArgs = post ? ["-p", post, "-T", "application/json"] : [];
+                await run("ab", ["-k", "-q", "-n", String(WARMUP_REQUESTS), "-c", String(opts.concurrency), ...postArgs, url], { allowFail: true });
+                const ab = await run("ab", abArgs({ seconds: opts.seconds, concurrency: opts.concurrency, csvPath, url, post }), { allowFail: true });
+                result = parseAb(ab.stdout + ab.stderr, readFileSync(csvPath, "utf8"));
+              }
             } catch (err) {
               throw new CliError(`${svc.id} ${r.test.id}: ${(err as Error).message}`);
+            } finally {
+              progress.finish();
             }
             const row = { service: svc.name, test: r.test.id, ...result, rssMb: (await rssMb(svc)) ?? null };
             rows.push(row);
             live.finish(runs.indexOf(r), { rps: row.rps, p99: row.latencyMs.p99, failed: row.failed });
             if (!json) process.stdout.write(`${formatRow(row)}\n`);
           }
+          if (created) await runLoadgen("DELETE", directUrl(svc, "users/{id}"), ["-ids", createdFile, "-each"]);
+          // crud:update renamed ten seeds; the names do not matter, only the count.
         }
       } finally {
         progress.stop();

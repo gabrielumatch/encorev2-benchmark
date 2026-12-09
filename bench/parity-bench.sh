@@ -50,3 +50,23 @@ req_resize "image resize"  "/image?op=resize"
 req "image blur"        "/image?op=blur"
 req "image op=x"        "/image?op=x"
 req "image op="         "/image?op="
+req "regex"             /regex
+post() { # label body
+  local code body
+  body=$(curl -sS -w '\n%{http_code}' -X POST -H 'content-type: application/json' --data-binary "$2" "$base/parse")
+  code=${body##*$'\n'}; body=${body%$'\n'*}
+  printf '%-18s %s %s\n' "$1" "$code" "$body"
+}
+item='{"id":1,"name":"a","email":"a@example.com","active":true,"score":2.5,"tags":["x","y"]}'
+post "parse two"         "[$item,$item]"
+post "parse empty"       '[]'
+post "parse object"      '{}'
+post "parse null"        'null'
+post "parse not json"    'nope'
+post "parse null item"   '[null]'
+post "parse id string"   '[{"id":"1","name":"a","email":"e","active":true,"score":1,"tags":[]}]'
+post "parse id float"    '[{"id":1.5,"name":"a","email":"e","active":true,"score":1,"tags":[]}]'
+post "parse no tags"     '[{"id":1,"name":"a","email":"e","active":true,"score":1}]'
+post "parse active 1"    '[{"id":1,"name":"a","email":"e","active":1,"score":1,"tags":[]}]'
+post "parse tag number"  '[{"id":1,"name":"a","email":"e","active":true,"score":1,"tags":[1]}]'
+post "parse extra field" '[{"id":1,"name":"a","email":"e","active":true,"score":1,"tags":[],"x":0}]'

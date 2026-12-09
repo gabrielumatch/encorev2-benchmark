@@ -41,8 +41,13 @@ req "get id abc"                GET  "$u/abc"
 req "get id 0"                  GET  "$u/0"
 req "get id -1"                 GET  "$u/-1"
 req "get id overflow"           GET  "$u/99999999999999999999"
-printf '%-28s %s\n' "list contains user" \
-  "$(curl -sS "$u" | grep -c "\"username\":\"alice_$run\"" || true)"
+# The list is the first 100 users by id, whatever else the database holds
+# (bm load keeps 100 seeded users), so check its shape, not its contents.
+printf '%-28s %s\n' "list shape" "$(curl -sS "$u" | node -e '
+  const a = JSON.parse(require("fs").readFileSync(0, "utf8"));
+  const keys = (u) => Object.keys(u).sort().join(",");
+  const ok = Array.isArray(a) && a.length <= 100 && a.every((u, i) => keys(u) === "created_at,id,updated_at,username" && (i === 0 || a[i - 1].id < u.id));
+  console.log(ok ? "at most 100, sorted by id" : "WRONG");')"
 req "patch empty object"        PATCH "$u/$id" '{}'
 req "patch bad username"        PATCH "$u/$id" '{"username":"x"}'
 req "patch bad password"        PATCH "$u/$id" '{"password":"short"}'

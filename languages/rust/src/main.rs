@@ -7,7 +7,7 @@
 //!   PATCH  /users-rust/users/{id}   update {"username": "...", "password": "..."}, either field optional
 //!   DELETE /users-rust/users/{id}   delete one
 //!
-//! Benchmark endpoints: /users-rust/ping, /json, /cpu, /sort, /search and /image (see src/bench/, one file each).
+//! Benchmark endpoints: /users-rust/ping, /json, /cpu, /sort, /search, /image, /regex and /parse (see src/bench/, one file each).
 //!
 //! Bodies and ids are parsed by hand, not by Axum's extractors, so that every
 //! invalid input gets the same 400 and message as in the other languages.
@@ -266,7 +266,9 @@ async fn main() -> Result<(), encore::Error> {
         .route("/cpu", get(bench::cpu))
         .route("/sort", get(bench::sort))
         .route("/search", get(bench::search))
-        .route("/image", get(bench::image));
+        .route("/image", get(bench::image))
+        .route("/regex", get(bench::regex))
+        .route("/parse", axum::routing::post(bench::parse));
     let app = Router::new().nest("/users-rust", users);
     encore::run(app).await
 }

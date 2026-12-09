@@ -19,8 +19,10 @@ export interface AbResult {
 // abArgs builds ApacheBench's arguments: keep-alive, a time limit (the huge
 // -n only keeps ab from stopping on a request count first), and the CSV of
 // percentiles, which keeps fractions of a millisecond.
-export function abArgs(opts: { seconds: number; concurrency: number; csvPath: string; url: string }): string[] {
-  return ["-k", "-q", "-t", String(opts.seconds), "-n", "100000000", "-c", String(opts.concurrency), "-e", opts.csvPath, opts.url];
+// With post, ab POSTs that file as JSON on every request.
+export function abArgs(opts: { seconds: number; concurrency: number; csvPath: string; url: string; post?: string }): string[] {
+  const post = opts.post ? ["-p", opts.post, "-T", "application/json"] : [];
+  return ["-k", "-q", "-t", String(opts.seconds), "-n", "100000000", "-c", String(opts.concurrency), "-e", opts.csvPath, ...post, opts.url];
 }
 
 const field = (out: string, re: RegExp): number | undefined => {

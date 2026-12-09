@@ -8,7 +8,7 @@
 //   PATCH  /users-node/users/:id   update {"username": "...", "password": "..."}, either field optional
 //   DELETE /users-node/users/:id   delete one
 //
-// Benchmark endpoints: /users-node/ping, /json, /cpu, /sort, /search and /image (see bench/, one file each).
+// Benchmark endpoints: /users-node/ping, /json, /cpu, /sort, /search, /image, /regex and /parse (see bench/, one file each).
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { run } from "@encore.dev/sdk";
 import { config } from "@encore.dev/sdk/config";
@@ -21,6 +21,8 @@ import { ping } from "./bench/ping.ts";
 import { image } from "./bench/image.ts";
 import { search } from "./bench/search.ts";
 import { sort } from "./bench/sort.ts";
+import { regex } from "./bench/regex.ts";
+import { parse } from "./bench/parse.ts";
 import { sendJSON } from "./bench/respond.ts";
 
 const prefix = "/users-node/users";
@@ -201,7 +203,9 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (pathname === "/users-node/sort") return sort(res, url);
     if (pathname === "/users-node/search") return search(res, url);
     if (pathname === "/users-node/image") return image(res, url);
+    if (pathname === "/users-node/regex") return regex(res);
   }
+  if (req.method === "POST" && pathname === "/users-node/parse") return parse(req, res);
   if (pathname === prefix) {
     if (method === "GET") return listUsers(res);
     if (method === "POST") return createUser(req, res);
