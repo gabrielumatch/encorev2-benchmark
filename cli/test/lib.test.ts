@@ -122,8 +122,8 @@ test("listKey moves with wrap-around, toggles, selects all and confirms", () => 
   assert.deepEqual(listKey(s, { name: "space" }).selected, [true, false, false]);
   assert.deepEqual(listKey(s, { name: "a" }).selected, [true, true, true]);
   assert.deepEqual(listKey({ ...s, selected: [true, true, true] }, { name: "a" }).selected, [false, false, false]);
-  // A multi-select with nothing picked does not confirm.
-  assert.equal(listKey(s, { name: "return" }).done, false);
+  // Nothing picked: enter takes the highlighted item.
+  assert.deepEqual(listKey({ ...s, cursor: 2 }, { name: "return" }), { ...s, cursor: 2, selected: [false, false, true], done: true });
   assert.equal(listKey({ ...s, selected: [true, false, false] }, { name: "return" }).done, true);
   assert.throws(() => listKey(s, { name: "c", ctrl: true }), Cancelled);
   assert.throws(() => listKey(s, { name: "escape" }), Cancelled);

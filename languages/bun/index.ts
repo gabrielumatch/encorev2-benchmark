@@ -7,7 +7,7 @@
 //   PATCH  /users-bun/users/:id   update {"username": "...", "password": "..."}, either field optional
 //   DELETE /users-bun/users/:id   delete one
 //
-// Benchmark endpoints: /users-bun/ping, /json, /cpu, /sort and /search (see bench/, one file each).
+// Benchmark endpoints: /users-bun/ping, /json, /cpu, /sort, /search and /image (see bench/, one file each).
 import { listenAddr, start } from "@encore.dev/sdk";
 import { config } from "@encore.dev/sdk/config";
 import log from "@encore.dev/sdk/log";
@@ -17,6 +17,7 @@ import { instrument } from "@encore.dev/sdk/tracing/bun";
 import { cpu } from "./bench/cpu";
 import { jsonItems } from "./bench/json";
 import { ping } from "./bench/ping";
+import { image } from "./bench/image";
 import { search } from "./bench/search";
 import { sort } from "./bench/sort";
 
@@ -187,6 +188,7 @@ async function route(req: Request): Promise<Response> {
     if (pathname === "/users-bun/cpu") return cpu(url);
     if (pathname === "/users-bun/sort") return sort(url);
     if (pathname === "/users-bun/search") return search(url);
+    if (pathname === "/users-bun/image") return image(url);
   }
   if (pathname === prefix) {
     if (req.method === "GET") return listUsers();

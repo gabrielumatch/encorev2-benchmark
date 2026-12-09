@@ -65,8 +65,10 @@ export function listKey(s: ListState, key: Key): ListState {
     }
     case "return":
     case "enter":
-      // A multi-select needs at least one item.
-      if (s.multi && !s.selected.some(Boolean)) return s;
+      // Nothing selected: enter picks the item under the cursor.
+      if (s.multi && !s.selected.some(Boolean)) {
+        return { ...s, selected: s.selected.map((_, i) => i === s.cursor), done: true };
+      }
       return { ...s, done: true };
     default:
       return s;
@@ -171,9 +173,10 @@ async function list<T>(message: string | undefined, choices: Choice<T>[], multi:
   const back = opts.back ?? true;
   let s: ListState = { cursor: 0, selected: initial, multi, done: false, back };
   const paint = painter();
-  const keys = multi
-    ? `↑/↓ to move · space to toggle · a for all · enter to confirm${back ? " · ⌫ back" : ""} · esc to cancel`
-    : `↑/↓ or 1–9 to choose · enter to select${back ? " · ⌫ back" : ""} · esc to ${back ? "cancel" : "quit"}`;
+  const keys = () =>
+    multi
+      ? `↑/↓ move · space toggle · a all · enter ${s.selected.some(Boolean) ? "confirm" : "takes the highlighted one"}${back ? " · ⌫ back" : ""} · esc cancel`
+      : `↑/↓ or 1–9 to choose · enter to select${back ? " · ⌫ back" : ""} · esc to ${back ? "cancel" : "quit"}`;
   const width = Math.max(...choices.map((c) => c.label.length));
   const draw = () => {
     const rows = choices.map((c, i) => {
@@ -186,8 +189,9 @@ async function list<T>(message: string | undefined, choices: Choice<T>[], multi:
     });
     const cols = process.stderr.columns ?? 100;
     const footer = opts.footer ?? "";
-    const gap = Math.max(2, cols - 2 - visibleLength(footer) - keys.length);
-    const bottom = cols - 2 >= visibleLength(footer) + keys.length + 2 ? ` ${footer}${" ".repeat(gap)}${dim(keys)}` : ` ${footer}\n ${dim(keys)}`;
+    const k = keys();
+    const gap = Math.max(2, cols - 2 - visibleLength(footer) - k.length);
+    const bottom = cols - 2 >= visibleLength(footer) + k.length + 2 ? ` ${footer}${" ".repeat(gap)}${dim(k)}` : ` ${footer}\n ${dim(k)}`;
     paint([...(message ? [` ${bold(message)}`, ""] : []), ...rows, "", bottom].join("\n"));
   };
   draw();

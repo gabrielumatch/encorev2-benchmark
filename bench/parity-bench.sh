@@ -39,3 +39,8 @@ req "search default"    /search
 req "search binary"     "/search?algo=binary"
 req "search hash"       "/search?algo=hash"
 req "search algo=x"     "/search?algo=x"
+req "image default"     /image
+req "image resize"      "/image?op=resize"
+req "image blur"        "/image?op=blur"
+req "image op=x"        "/image?op=x"
+req "image op="         "/image?op="

@@ -14,6 +14,7 @@
 //	GET    /users-go/cpu?n=N     count primes <= N by trial division
 //	GET    /users-go/sort        sort pseudo-random numbers (merge or builtin)
 //	GET    /users-go/search      find values in a list (linear, binary or hash)
+//	GET    /users-go/image       resize or blur an image (written by hand)
 package main
 
 import (
@@ -95,6 +96,7 @@ func main() {
 	mux.HandleFunc("GET /users-go/cpu", bench.CPU)
 	mux.HandleFunc("GET /users-go/sort", bench.Sort)
 	mux.HandleFunc("GET /users-go/search", bench.Search)
+	mux.HandleFunc("GET /users-go/image", bench.Image)
 
 	if err := encore.Run(mux); err != nil {
 		log.Fatal(err)

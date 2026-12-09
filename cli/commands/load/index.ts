@@ -89,7 +89,7 @@ export const load: Command = {
   usage: "bm load [--services <list>] [--tests <list>] [--seconds <n>] [--json] [--out <file>]",
   flags: {
     services: { type: "string", short: "s", multiple: true, description: "Services to test, by folder or name (comma list or repeated). Default: all" },
-    tests: { type: "string", short: "t", multiple: true, description: `Tests or groups to run (${loadTests.map((t) => t.id).join(", ")}; groups: sort, search). Default: all` },
+    tests: { type: "string", short: "t", multiple: true, description: `Tests or groups to run (${loadTests.map((t) => t.id).join(", ")}; groups: sort, search, image). Default: all` },
     seconds: { type: "string", default: "30", description: "Length of each test" },
     concurrency: { type: "string", short: "c", default: "10", description: "Concurrent keep-alive connections" },
     "cpu-n": { type: "string", default: "10000", description: "n for the cpu test" },
@@ -115,7 +115,7 @@ export const load: Command = {
         values.services = picked.length === all.length ? [] : [picked.join(",")];
       },
       async () => {
-        const picked = (testPick = await multiselect("Tests", loadTests.map((t) => ({ label: t.id, hint: t.summary, value: t.id })), testPick ?? true));
+        const picked = (testPick = await multiselect("Tests", loadTests.map((t) => ({ label: t.id, hint: t.summary, value: t.id })), testPick ?? false));
         values.tests = picked.length === loadTests.length ? [] : [picked.join(",")];
       },
       async () => {
