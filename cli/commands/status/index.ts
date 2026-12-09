@@ -16,7 +16,7 @@ export const status: Command = {
     const svcs = resolveServices(splitList(values.services as string[]), discoverServices());
     const rows = await Promise.all(svcs.map(async (s) => ({ service: s.name, up: await answers(s) })));
     if (values.json) process.stdout.write(`${JSON.stringify(rows, null, 2)}\n`);
-    else for (const r of rows) process.stdout.write(`${r.service.padEnd(14)} ${r.up ? "up" : "down"}\n`);
+    else for (const r of rows) process.stdout.write(`${r.service.replace(/^users-/, "").padEnd(8)} ${r.up ? "up" : "down"}\n`);
     // Non-zero when anything is down, so scripts can wait on it.
     return rows.every((r) => r.up) ? 0 : 1;
   },

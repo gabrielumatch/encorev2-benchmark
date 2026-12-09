@@ -26,11 +26,11 @@ export function firstDifference(a: string, b: string): { line: number; want: str
 
 export const parity: Command = {
   id: "parity",
-  summary: `Check that every language returns the same statuses and bodies as users-${referenceId}`,
+  summary: `Check that every language returns the same statuses and bodies as ${referenceId}`,
   effect: "read-only",
   usage: "bm parity [--services <list>] [--json]",
   flags: {
-    services: { type: "string", short: "s", multiple: true, description: `Services to compare with ${referenceId}. Default: all` },
+    services: { type: "string", short: "s", multiple: true, description: `Languages to compare with ${referenceId}. Default: all` },
     json: { type: "boolean", description: "Print JSON instead of text" },
   },
   examples: ["bm parity", "bm parity -s node --json"],
@@ -39,7 +39,7 @@ export const parity: Command = {
     const all = discoverServices().filter((s) => s.id !== referenceId);
     await steps([
       async () => {
-        const picked = await multiselect("Services to compare with users-go", all.map((s) => ({ label: s.id, hint: s.name, value: s.id })));
+        const picked = await multiselect("Languages to compare with go", all.map((s) => ({ label: s.id, hint: s.runtime ? `${s.lang} (${s.runtime})` : s.lang, value: s.id })));
         values.services = picked.length === all.length ? [] : [picked.join(",")];
       },
     ]);
@@ -49,17 +49,17 @@ export const parity: Command = {
     const ref = all.find((s) => s.id === referenceId)!;
     const svcs = resolveServices(splitList(values.services as string[]), all).filter((s) => s !== ref);
     for (const s of [ref, ...svcs]) {
-      if (!(await answers(s))) throw new CliError(`${s.name} is not answering. Start the app with \`bm up\` first.`);
+      if (!(await answers(s))) throw new CliError(`${s.id} is not answering. Start the app with \`bm up\` first.`);
     }
 
     const output = async (svc: Service, script: string): Promise<string> =>
       (await run("bash", [script, svc.name])).stdout;
     const results = [];
     for (const suite of suites) {
-      step(`${suite.id}: ${ref.name} (reference)`);
+      step(`${suite.id}: ${ref.id} (reference)`);
       const want = await output(ref, suite.script);
       for (const svc of svcs) {
-        step(`${suite.id}: ${svc.name}`);
+        step(`${suite.id}: ${svc.id}`);
         const diff = firstDifference(want, await output(svc, suite.script));
         results.push({ suite: suite.id, service: svc.name, identical: !diff, difference: diff ?? null });
       }
@@ -70,9 +70,9 @@ export const parity: Command = {
       process.stdout.write(`${JSON.stringify({ ok, reference: ref.name, results }, null, 2)}\n`);
     } else {
       for (const r of results) {
-        process.stdout.write(`${r.suite.padEnd(6)} ${r.service.padEnd(14)} ${r.identical ? "identical" : "DIFFERS"}\n`);
+        process.stdout.write(`${r.suite.padEnd(6)} ${r.service.replace(/^users-/, "").padEnd(8)} ${r.identical ? "identical" : "DIFFERS"}\n`);
         if (r.difference) {
-          process.stdout.write(`  line ${r.difference.line}\n  ${ref.name}: ${r.difference.want}\n  ${r.service}: ${r.difference.got}\n`);
+          process.stdout.write(`  line ${r.difference.line}\n  ${ref.id}: ${r.difference.want}\n  ${r.service.replace(/^users-/, "")}: ${r.difference.got}\n`);
         }
       }
     }

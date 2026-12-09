@@ -74,7 +74,7 @@ const line = (cells: string[]): string =>
 export function formatRow(r: LoadRow): string {
   const l = r.latencyMs;
   return line([
-    r.service, r.test, num(r.rps, 0), num(l.min), num(l.avg), num(l.p50), num(l.p75),
+    r.service.replace(/^users-/, ""), r.test, num(r.rps, 0), num(l.min), num(l.avg), num(l.p50), num(l.p75),
     num(l.p90), num(l.p95), num(l.p99), num(l.max), String(r.failed),
   ]);
 }
@@ -107,7 +107,7 @@ export const load: Command = {
     let testPick: string[] | undefined;
     await steps([
       async () => {
-        const picked = (svcPick = await multiselect("Services", all.map((s) => ({ label: s.id, hint: s.name, value: s.id })), svcPick ?? true));
+        const picked = (svcPick = await multiselect("Services", all.map((s) => ({ label: s.id, hint: s.runtime ? `${s.lang} (${s.runtime})` : s.lang, value: s.id })), svcPick ?? true));
         // Everything selected is the default, so the shown command stays short.
         values.services = picked.length === all.length ? [] : [picked.join(",")];
       },
@@ -132,7 +132,7 @@ export const load: Command = {
 
     await requireTools({ ab: "It ships with macOS; elsewhere install apache2-utils." });
     for (const svc of opts.services) {
-      if (!(await answers(svc))) throw new CliError(`${svc.name} is not answering. Start the app with \`bm up\` first.`);
+      if (!(await answers(svc))) throw new CliError(`${svc.id} is not answering. Start the app with \`bm up\` first.`);
     }
 
     const json = Boolean(values.json);
@@ -146,7 +146,7 @@ export const load: Command = {
       for (const svc of opts.services) {
         for (const r of runs.filter((x) => x.service === svc)) {
           const next = runs[runs.indexOf(r) + 1];
-          progress.start(`${svc.name} ${r.test.id}`, next && `${next.service.name} ${next.test.id}`);
+          progress.start(`${svc.id} ${r.test.id}`, next && `${next.service.id} ${next.test.id}`);
           await run("ab", ["-k", "-q", "-n", String(WARMUP_REQUESTS), "-c", String(opts.concurrency), r.url], { allowFail: true });
           const ab = await run("ab", abArgs({ seconds: opts.seconds, concurrency: opts.concurrency, csvPath, url: r.url }), { allowFail: true });
           progress.finish();
@@ -154,7 +154,7 @@ export const load: Command = {
           try {
             result = parseAb(ab.stdout + ab.stderr, readFileSync(csvPath, "utf8"));
           } catch (err) {
-            throw new CliError(`${svc.name} ${r.test.id}: ${(err as Error).message}`);
+            throw new CliError(`${svc.id} ${r.test.id}: ${(err as Error).message}`);
           }
           const row = { service: svc.name, test: r.test.id, ...result };
           rows.push(row);
@@ -162,7 +162,7 @@ export const load: Command = {
         }
         const rss = await rssMb(svc);
         memory.push({ service: svc.name, rssMb: rss ?? null });
-        if (!json) process.stdout.write(`${line([svc.name, "rss", rss === undefined ? "?" : `${rss} MB`])}\n`);
+        if (!json) process.stdout.write(`${line([svc.id, "rss", rss === undefined ? "?" : `${rss} MB`])}\n`);
       }
     } finally {
       progress.stop();

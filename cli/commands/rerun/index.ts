@@ -34,7 +34,7 @@ export const rerun: Command = {
         );
       },
       async () => {
-        const picked = (svcPick = await multiselect("Services", svcs.map((s) => ({ label: s.id, hint: s.name, value: s.id })), svcPick ?? true));
+        const picked = (svcPick = await multiselect("Services", svcs.map((s) => ({ label: s.id, hint: s.runtime ? `${s.lang} (${s.runtime})` : s.lang, value: s.id })), svcPick ?? true));
         values.services = picked.length === svcs.length ? [] : [picked.join(",")];
       },
       async () => {

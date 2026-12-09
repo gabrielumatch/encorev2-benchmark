@@ -67,12 +67,12 @@ export const up: Command = {
         await Promise.all([...waiting].map(async (s) => {
           if (await answers(s)) {
             waiting.delete(s);
-            live.log(`${green("✔")} ${s.name} is up ${dim(`(${Math.round((Date.now() - started) / 1000)}s)`)}`);
+            live.log(`${green("✔")} ${s.id} is up ${dim(`(${Math.round((Date.now() - started) / 1000)}s)`)}`);
           }
         }));
         if (waiting.size === 0) break;
         if (Date.now() > deadline) {
-          throw new CliError(`not up after ${timeout}s: ${[...waiting].map((s) => s.name).join(", ")}. See ${runLog}.`);
+          throw new CliError(`not up after ${timeout}s: ${[...waiting].map((s) => s.id).join(", ")}. See ${runLog}.`);
         }
         live.set(`starting · ${svcs.length - waiting.size}/${svcs.length} up · waiting for ${[...waiting].map((s) => s.id).join(", ")} · ${Math.round((Date.now() - started) / 1000)}s ${dim(lastLogLine())}`);
         await new Promise((r) => setTimeout(r, 1000));

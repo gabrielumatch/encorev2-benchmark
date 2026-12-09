@@ -20,7 +20,7 @@ import { children } from "./lib/spawn.ts";
 function mainHelp(): string {
   const width = Math.max(...commands.map((c) => c.id.length));
   return [
-    "bm: run and benchmark the users-* services",
+    "bm: run and benchmark the same service in every language",
     "",
     "Usage: bm <command> [flags]",
     "",
