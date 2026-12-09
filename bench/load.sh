@@ -37,19 +37,27 @@ rss_mb() {
   [[ -n $pid ]] && ps -o rss= -p "$pid" | awk '{printf "%.0f", $1/1024}' || echo "?"
 }
 
-printf '%-17s %-12s %10s %9s %8s %8s %7s\n' service test req/s mean_ms p50_ms p99_ms failed
+# ab's own percentile table rounds to whole milliseconds, which hides
+# everything below 1 ms. Its CSV export (-e) keeps fractions: one row per
+# percentage served, 0-100, with the time in ms.
+csv=$(mktemp)
+trap 'rm -f "$csv"' EXIT
+pct() { awk -F, -v p="$1" '$1 == p {printf "%.2f", $2}' "$csv"; }
+
+fmt='%-17s %-5s %9s %7s %7s %7s %7s %7s %7s %7s %7s %5s\n'
+printf "$fmt" service test req/s min avg p50 p75 p90 p95 p99 max fail
 for svc in "${services[@]}"; do
   for t in "${tests[@]}"; do
     url="$base/$svc/$svc/$t"
     ab -k -q -n 50 -c "$conc" "$url" >/dev/null 2>&1 || true # warm up
-    out=$(ab -k -q -t "$secs" -n 10000000 -c "$conc" "$url" 2>&1 || true)
-    rps=$(awk '/^Requests per second/ {print $4}' <<<"$out")
-    mean=$(awk '/^Time per request.*\(mean\)$/ {print $4}' <<<"$out")
-    p50=$(awk '$1 == "50%" {print $2}' <<<"$out")
-    p99=$(awk '$1 == "99%" {print $2}' <<<"$out")
+    out=$(ab -k -q -t "$secs" -n 10000000 -c "$conc" -e "$csv" "$url" 2>&1 || true)
+    rps=$(awk '/^Requests per second/ {printf "%.0f", $4}' <<<"$out")
+    avg=$(awk '/^Time per request.*\(mean\)$/ {printf "%.2f", $4}' <<<"$out")
     failed=$(awk '/^Failed requests/ {print $3}' <<<"$out")
     non2xx=$(awk '/^Non-2xx responses/ {print $3}' <<<"$out")
-    printf '%-17s %-12s %10s %9s %8s %8s %7s\n' "$svc" "${t%%\?*}" "$rps" "$mean" "$p50" "$p99" "$((${failed:-0} + ${non2xx:-0}))"
+    printf "$fmt" "$svc" "${t%%\?*}" "$rps" "$(pct 0)" "$avg" "$(pct 50)" "$(pct 75)" \
+      "$(pct 90)" "$(pct 95)" "$(pct 99)" "$(pct 100)" "$((${failed:-0} + ${non2xx:-0}))"
   done
-  printf '%-17s %-12s %10s\n' "$svc" "rss_mb" "$(rss_mb "$svc")"
+  printf '%-17s %-5s %9s\n' "$svc" "rss" "$(rss_mb "$svc") MB"
 done
+echo "latencies in ms; min is ab's 0% row, max its 100% row"
