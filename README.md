@@ -118,6 +118,11 @@ milliseconds, which hides everything under 1 ms. `min` and `max` are the
 fastest and slowest request, and `avg` is the mean. With 10 connections
 open, each latency includes the time a request waits for its turn.
 
+`% of fastest` is a service's req/s as a share of the fastest service on
+that test: 50% means it handled half as many requests. In the memory,
+startup and bcrypt tables, `vs best` is how much more a service needed than
+the lowest one: +100% means twice as much.
+
 Three factors apply to every result below:
 
 - **Cores.** The 10 connections let a runtime use several cores at once, but
@@ -149,13 +154,13 @@ moves the most between runs: on `json`, its two 30 s runs gave 4,554 and
 
 ### 1. HTTP overhead: `GET /ping`
 
-| Service | req/s | min | avg | p50 | p75 | p90 | p95 | p99 | max |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Rust | 52,887 | 0.07 | 0.19 | 0.18 | 0.21 | 0.25 | 0.28 | 0.35 | 9.03 |
-| Go | 31,140 | 0.09 | 0.32 | 0.29 | 0.41 | 0.49 | 0.56 | 0.70 | 7.84 |
-| Bun | 28,589 | 0.06 | 0.35 | 0.30 | 0.40 | 0.52 | 0.63 | 1.24 | 3.43 |
-| Node | 18,819 | 0.09 | 0.53 | 0.46 | 0.64 | 0.87 | 1.01 | 1.39 | 4.96 |
-| Python | 14,737 | 0.16 | 0.68 | 0.66 | 0.78 | 0.90 | 0.98 | 1.17 | 2.40 |
+| Service | req/s | % of fastest | min | avg | p50 | p75 | p90 | p95 | p99 | max |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Rust | 52,887 | 100% | 0.07 | 0.19 | 0.18 | 0.21 | 0.25 | 0.28 | 0.35 | 9.03 |
+| Go | 31,140 | 59% | 0.09 | 0.32 | 0.29 | 0.41 | 0.49 | 0.56 | 0.70 | 7.84 |
+| Bun | 28,589 | 54% | 0.06 | 0.35 | 0.30 | 0.40 | 0.52 | 0.63 | 1.24 | 3.43 |
+| Node | 18,819 | 36% | 0.09 | 0.53 | 0.46 | 0.64 | 0.87 | 1.01 | 1.39 | 4.96 |
+| Python | 14,737 | 28% | 0.16 | 0.68 | 0.66 | 0.78 | 0.90 | 0.98 | 1.17 | 2.40 |
 
 **What it measures.** The response is `{"ok":true}`, so the request does
 almost no work. What remains is the cost of the HTTP server: parsing the
@@ -175,13 +180,13 @@ speed.
 
 ### 2. Serialization: `GET /json`
 
-| Service | req/s | min | avg | p50 | p75 | p90 | p95 | p99 | max |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Rust | 17,109 | 0.33 | 0.58 | 0.56 | 0.64 | 0.74 | 0.81 | 0.96 | 9.44 |
-| Go | 6,307 | 0.35 | 1.58 | 1.50 | 1.94 | 2.31 | 2.56 | 3.13 | 26.72 |
-| Bun | 5,685 | 0.19 | 1.76 | 1.50 | 2.14 | 2.77 | 3.32 | 4.87 | 13.82 |
-| Node | 4,346 | 0.62 | 2.30 | 1.98 | 2.46 | 3.47 | 4.06 | 5.44 | 237.34 |
-| Python | 1,415 | 1.20 | 7.07 | 6.91 | 7.30 | 7.83 | 8.30 | 9.49 | 12.12 |
+| Service | req/s | % of fastest | min | avg | p50 | p75 | p90 | p95 | p99 | max |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Rust | 17,109 | 100% | 0.33 | 0.58 | 0.56 | 0.64 | 0.74 | 0.81 | 0.96 | 9.44 |
+| Go | 6,307 | 37% | 0.35 | 1.58 | 1.50 | 1.94 | 2.31 | 2.56 | 3.13 | 26.72 |
+| Bun | 5,685 | 33% | 0.19 | 1.76 | 1.50 | 2.14 | 2.77 | 3.32 | 4.87 | 13.82 |
+| Node | 4,346 | 25% | 0.62 | 2.30 | 1.98 | 2.46 | 3.47 | 4.06 | 5.44 | 237.34 |
+| Python | 1,415 | 8% | 1.20 | 7.07 | 6.91 | 7.30 | 7.83 | 8.30 | 9.49 | 12.12 |
 
 **What it measures.** Each request builds 1000 objects and serializes them
 into about 87 KB of JSON. That is allocation plus JSON encoding, the everyday
@@ -204,13 +209,13 @@ walks them object by object: 3 to 12 times slower than the others.
 
 ### 3. Raw CPU: `GET /cpu?n=10000`
 
-| Service | req/s | min | avg | p50 | p75 | p90 | p95 | p99 | max |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Rust | 38,496 | 0.11 | 0.26 | 0.25 | 0.29 | 0.34 | 0.38 | 0.47 | 10.18 |
-| Go | 21,835 | 0.13 | 0.46 | 0.45 | 0.56 | 0.67 | 0.75 | 0.94 | 12.88 |
-| Bun | 12,185 | 0.12 | 0.82 | 0.70 | 0.94 | 1.31 | 1.55 | 2.05 | 4.99 |
-| Node | 7,574 | 0.23 | 1.32 | 1.15 | 1.41 | 2.04 | 2.35 | 3.00 | 19.25 |
-| Python | 653 | 2.25 | 15.30 | 15.08 | 15.59 | 16.31 | 16.93 | 18.92 | 23.35 |
+| Service | req/s | % of fastest | min | avg | p50 | p75 | p90 | p95 | p99 | max |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Rust | 38,496 | 100% | 0.11 | 0.26 | 0.25 | 0.29 | 0.34 | 0.38 | 0.47 | 10.18 |
+| Go | 21,835 | 57% | 0.13 | 0.46 | 0.45 | 0.56 | 0.67 | 0.75 | 0.94 | 12.88 |
+| Bun | 12,185 | 32% | 0.12 | 0.82 | 0.70 | 0.94 | 1.31 | 1.55 | 2.05 | 4.99 |
+| Node | 7,574 | 20% | 0.23 | 1.32 | 1.15 | 1.41 | 2.04 | 2.35 | 3.00 | 19.25 |
+| Python | 653 | 2% | 2.25 | 15.30 | 15.08 | 15.59 | 16.31 | 16.93 | 18.92 | 23.35 |
 
 **What it measures.** Each request counts the primes up to 10,000 by trial
 division, with the same loops and integer arithmetic in every language. No
@@ -244,13 +249,13 @@ Rust or Go, so the proxy still weighs a lot for them.
 
 ### 4. Memory: process RSS after the load
 
-| Service | RSS after the latest 30 s run | Range over all runs |
-|---|---:|---:|
-| Python | 51 MB | 51–100 MB |
-| Rust | 61 MB | 61–92 MB |
-| Go | 91 MB | 83–91 MB |
-| Bun | 154 MB | 137–172 MB |
-| Node | 249 MB | one run |
+| Service | RSS after the latest 30 s run | vs best | Range over all runs |
+|---|---:|---:|---:|
+| Python | 51 MB | best | 51–100 MB |
+| Rust | 61 MB | +20% | 61–92 MB |
+| Go | 91 MB | +78% | 83–91 MB |
+| Bun | 154 MB | +202% | 137–172 MB |
+| Node | 249 MB | +388% | one run |
 
 **What it measures.** The resident memory of each service process after its
 tests. For Bun, the latest run and the range over four runs. For the others,
@@ -270,13 +275,13 @@ a major collection, which is also why Node had the slowest single request
 
 ### 5. Startup: build done to ready, from the `encore run` log
 
-| Service | Startup |
-|---|---:|
-| Bun | 0.11 s |
-| Node | 0.21 s |
-| Python | 0.47 s |
-| Go | 0.52 s |
-| Rust | 0.58 s |
+| Service | Startup | vs best |
+|---|---:|---:|
+| Bun | 0.11 s | best |
+| Node | 0.21 s | +91% |
+| Python | 0.47 s | +327% |
+| Go | 0.52 s | +373% |
+| Rust | 0.58 s | +427% |
 
 **What it measures.** The time from a finished build until the service
 answers. It includes Encore initializing its runtime and connecting to
@@ -294,13 +299,13 @@ time (about 1.5 s for Go and 5.6 s for Rust, incremental) is not included.
 
 Five sequential requests with `bcrypt_cost = 10`:
 
-| Service | Time per request |
-|---|---:|
-| Rust | ~46 ms |
-| Bun | ~46 ms |
-| Python | ~47 ms |
-| Go | ~50 ms |
-| Node | ~54 ms |
+| Service | Time per request | vs best |
+|---|---:|---:|
+| Rust | ~46 ms | best |
+| Bun | ~46 ms | best |
+| Python | ~47 ms | +2% |
+| Go | ~50 ms | +9% |
+| Node | ~54 ms | +17% |
 
 **What it measures.** One realistic write: validating the input, hashing the
 new password with bcrypt, and running an `UPDATE` in Postgres.
