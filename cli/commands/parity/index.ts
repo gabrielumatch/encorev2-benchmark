@@ -4,6 +4,7 @@ import { CliError } from "../../lib/errors.ts";
 import { answers } from "../../lib/http.ts";
 import { step } from "../../lib/log.ts";
 import { root } from "../../lib/paths.ts";
+import { multiselect } from "../../lib/prompt.ts";
 import { discoverServices, referenceId, resolveServices, splitList, type Service } from "../../lib/services.ts";
 import { run } from "../../lib/spawn.ts";
 
@@ -25,7 +26,7 @@ export function firstDifference(a: string, b: string): { line: number; want: str
 
 export const parity: Command = {
   id: "parity",
-  summary: `Check that every service answers exactly like users-${referenceId}`,
+  summary: `Check that every language returns the same statuses and bodies as users-${referenceId}`,
   effect: "read-only",
   usage: "bm parity [--services <list>] [--json]",
   flags: {
@@ -33,6 +34,12 @@ export const parity: Command = {
     json: { type: "boolean", description: "Print JSON instead of text" },
   },
   examples: ["bm parity", "bm parity -s node --json"],
+  menu: { label: "Verify all languages answer the same", needsApp: true },
+  async prompt(values) {
+    const all = discoverServices().filter((s) => s.id !== referenceId);
+    const picked = await multiselect("Services to compare with users-go", all.map((s) => ({ label: s.id, hint: s.name, value: s.id })));
+    values.services = picked.length === all.length ? [] : [picked.join(",")];
+  },
   async run(values) {
     const all = discoverServices();
     const ref = all.find((s) => s.id === referenceId)!;

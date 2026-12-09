@@ -1,4 +1,5 @@
 import type { ParseArgsConfig } from "node:util";
+import type { AppState } from "./state.ts";
 
 export interface Flag {
   type: "string" | "boolean";
@@ -6,6 +7,14 @@ export interface Flag {
   multiple?: boolean;
   default?: string | boolean;
   description: string;
+}
+
+export interface MenuEntry {
+  label: string;
+  // Whether to offer it in this state, e.g. "start" only while the app is down.
+  show?: (state: AppState) => boolean;
+  // Start the app first when it is not fully up.
+  needsApp?: boolean;
 }
 
 export interface Command {
@@ -16,7 +25,28 @@ export interface Command {
   usage: string;
   flags: Record<string, Flag>;
   examples: string[];
+  // How the command appears in the interactive menu; without this it is not
+  // in the menu (it still works from flags).
+  menu?: MenuEntry;
+  // Interactive mode only: asks for the options, filling the same values the
+  // flags would, so run can't tell which mode it was called from.
+  prompt?(values: Record<string, unknown>): Promise<void>;
   run(values: Record<string, unknown>): Promise<number>;
+}
+
+// toArgv turns values back into the flags that give them, so the menu can
+// show the command to type next time.
+export function toArgv(cmd: Command, values: Record<string, unknown>): string[] {
+  const argv = [cmd.id];
+  for (const [name, f] of Object.entries(cmd.flags)) {
+    const v = values[name];
+    if (v === undefined || v === false) continue;
+    if (v === true) argv.push(`--${name}`);
+    else if (Array.isArray(v)) {
+      if (v.length > 0) argv.push(`--${name}`, v.join(","));
+    } else if (String(v) !== String(f.default)) argv.push(`--${name}`, String(v));
+  }
+  return argv;
 }
 
 // The flags every command takes.

@@ -7,6 +7,9 @@ export const dim = (s: string): string => paint("2", s);
 export const bold = (s: string): string => paint("1", s);
 export const red = (s: string): string => paint("31", s);
 export const green = (s: string): string => paint("32", s);
+// The accent color: a warm orange, as in Claude Code.
+export const accent = (s: string): string => paint("38;2;215;119;87", s);
+export const visibleLength = (s: string): number => s.replace(/\x1b\[[0-9;]*m/g, "").length;
 
 export function info(message: string): void {
   process.stderr.write(`${message}\n`);

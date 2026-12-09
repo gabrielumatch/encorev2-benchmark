@@ -76,11 +76,14 @@ failure, 2 for bad flags and 130 after Ctrl-C.
 
 | Command | What it does |
 |---|---|
+| `bm` | Open the menu: pick an action with the arrows or 1–9; the app's state is shown at the bottom |
 | `bm services` | List the services found in `languages/` |
 | `bm up` | Start `encore run` in the background and wait until every service answers |
 | `bm status` | Show which services answer (exit 1 if any is down) |
-| `bm parity` | Check that every service answers exactly like `users-go` |
-| `bm load` | Load-test the benchmark endpoints with ApacheBench |
+| `bm parity` | Check that every language returns the same statuses and bodies as `users-go` |
+| `bm load` | Load-test the benchmark endpoints with ApacheBench; every run is saved in `.bench/results/` |
+| `bm rerun --test <test>` | Run one benchmark again |
+| `bm history` | Table of the latest saved result of each benchmark, per service |
 | `bm down` | Stop the `encore run` session (database data is kept) |
 
 ```sh

@@ -6,6 +6,8 @@ import type { Command } from "../../lib/command.ts";
 import { CliError, UsageError } from "../../lib/errors.ts";
 import { answers, directUrl } from "../../lib/http.ts";
 import { info } from "../../lib/log.ts";
+import { saveRun } from "../../lib/history.ts";
+import { input, multiselect } from "../../lib/prompt.ts";
 import { Progress } from "../../lib/progress.ts";
 import { rssMb } from "../../lib/rss.ts";
 import { discoverServices, resolveServices, splitList, type Service } from "../../lib/services.ts";
@@ -87,6 +89,23 @@ export const load: Command = {
     "bm load -s rust,go -t cpu --seconds 10",
     "bm load --json --out results/$(date +%F).json",
   ],
+  menu: { label: "Run benchmarks", needsApp: true },
+  async prompt(values) {
+    const all = discoverServices();
+    const services = await multiselect("Services", all.map((s) => ({ label: s.id, hint: s.name, value: s.id })));
+    const tests = await multiselect("Tests", loadTests.map((t) => ({ label: t.id, hint: t.summary, value: t.id })));
+    // Everything selected is the default, so the shown command stays short.
+    values.services = services.length === all.length ? [] : [services.join(",")];
+    values.tests = tests.length === loadTests.length ? [] : [tests.join(",")];
+    values.seconds = await input("Seconds per test", String(values.seconds), (v) => {
+      try {
+        positiveInt("seconds", v, 3600);
+        return undefined;
+      } catch (err) {
+        return (err as Error).message;
+      }
+    });
+  },
   async run(values) {
     const opts = loadOptions(values);
     const runs = plan(opts);
@@ -142,7 +161,9 @@ export const load: Command = {
       results: rows,
       memory,
     };
+    const saved = saveRun(doc);
     if (json) process.stdout.write(`${JSON.stringify(doc, null, 2)}\n`);
+    else info(`saved to ${saved}`);
     if (values.out) {
       const out = resolve(String(values.out));
       mkdirSync(dirname(out), { recursive: true });

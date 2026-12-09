@@ -86,3 +86,41 @@ export class Progress {
     process.stderr.write(`\r\x1b[2K${line}`);
   }
 }
+
+const FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+
+// Spinner keeps one live status line at the bottom on a TTY, with log lines
+// printed above it. Without a TTY, log lines print and the status is dropped.
+export class Spinner {
+  private readonly live = process.stderr.isTTY && !process.env.NO_COLOR && !process.env.CI;
+  private text = "";
+  private frame = 0;
+  private timer?: NodeJS.Timeout;
+
+  set(text: string): void {
+    this.text = text;
+    if (!this.live) return;
+    this.timer ??= setInterval(() => this.draw(), 100);
+    this.draw();
+  }
+
+  log(line: string): void {
+    if (this.live) process.stderr.write("\r\x1b[2K");
+    process.stderr.write(`${line}\n`);
+    if (this.live && this.text) this.draw();
+  }
+
+  stop(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = undefined;
+    if (this.live) process.stderr.write("\r\x1b[2K");
+  }
+
+  private draw(): void {
+    this.frame = (this.frame + 1) % FRAMES.length;
+    const cols = process.stderr.columns ?? 120;
+    const plain = this.text.replace(/\x1b\[[0-9;]*m/g, "");
+    const text = plain.length > cols - 3 ? `${plain.slice(0, cols - 4)}…` : this.text;
+    process.stderr.write(`\r\x1b[2K${FRAMES[this.frame]} ${text}`);
+  }
+}

@@ -90,7 +90,7 @@ const bm = (...args: string[]) =>
 
 test("--help exits 0 for the CLI and every command", () => {
   assert.equal(bm("--help").status, 0);
-  for (const id of ["services", "up", "status", "parity", "load", "down"]) {
+  for (const id of ["services", "up", "status", "parity", "load", "down", "rerun", "history"]) {
     assert.equal(bm(id, "--help").status, 0, id);
     assert.equal(bm("help", id).status, 0, id);
   }
@@ -109,4 +109,39 @@ test("load --dry-run prints the plan on stdout and talks on stderr", () => {
   assert.equal(r.status, 0);
   assert.equal(r.stdout, "users-go ping http://127.0.0.1:4000/users-go/users-go/ping\n");
   assert.match(r.stderr, /1 runs/);
+});
+
+import { listKey, Cancelled, type ListState } from "../lib/prompt.ts";
+import { toArgv } from "../lib/command.ts";
+import { load as loadCmd } from "../commands/load/index.ts";
+
+test("listKey moves with wrap-around, toggles, selects all and confirms", () => {
+  const s: ListState = { cursor: 0, selected: [false, false, false], multi: true, done: false };
+  assert.equal(listKey(s, { name: "up" }).cursor, 2);
+  assert.equal(listKey(s, { name: "down" }).cursor, 1);
+  assert.deepEqual(listKey(s, { name: "space" }).selected, [true, false, false]);
+  assert.deepEqual(listKey(s, { name: "a" }).selected, [true, true, true]);
+  assert.deepEqual(listKey({ ...s, selected: [true, true, true] }, { name: "a" }).selected, [false, false, false]);
+  // A multi-select with nothing picked does not confirm.
+  assert.equal(listKey(s, { name: "return" }).done, false);
+  assert.equal(listKey({ ...s, selected: [true, false, false] }, { name: "return" }).done, true);
+  assert.throws(() => listKey(s, { name: "c", ctrl: true }), Cancelled);
+  assert.throws(() => listKey(s, { name: "escape" }), Cancelled);
+});
+
+test("toArgv gives the flags for the values, skipping defaults", () => {
+  assert.deepEqual(toArgv(loadCmd, { services: ["go,rust"], tests: [], seconds: "30", concurrency: "10", "cpu-n": "10000" }),
+    ["load", "--services", "go,rust"]);
+  assert.deepEqual(toArgv(loadCmd, { services: [], tests: ["sort"], seconds: "5", json: true }),
+    ["load", "--tests", "sort", "--seconds", "5", "--json"]);
+});
+
+import { summary, type Measurement } from "../lib/history.ts";
+
+test("summary lists the latest req/s per service, fastest first", () => {
+  const m = (service: string, rps: number, at: string): Measurement =>
+    ({ service, test: "cpu", rps, failed: 0, latencyMs: {} as never, measuredAt: at, seconds: 30 });
+  assert.equal(summary("cpu", []), "never run");
+  assert.equal(summary("cpu", [m("users-go", 21835.4, "2026-12-08T10:00:00Z"), m("users-rust", 38496, "2026-12-09T10:00:00Z")]),
+    "rust 38,496 · go 21,835 req/s (2026-12-09)");
 });

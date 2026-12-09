@@ -1,13 +1,20 @@
-// bm: runs and benchmarks the users-* services. See `./bm --help`.
+// bm: runs and benchmarks the users-* services. See `bm --help`.
 //
 // The entry point owns the process: it looks the command up in the registry,
 // parses its flags, runs it, and turns the outcome into the exit code:
 // 0 success, 1 failure, 2 usage error, 130 cancelled with Ctrl-C.
 import { parseArgs } from "node:util";
 import { commands } from "./commands/registry.ts";
-import { helpText, parseConfig, type Command } from "./lib/command.ts";
+import { helpText, parseConfig, toArgv, type Command } from "./lib/command.ts";
 import { CliError, UsageError } from "./lib/errors.ts";
-import { error, info } from "./lib/log.ts";
+import { homedir } from "node:os";
+import { accent, bold, dim, error, info, step, visibleLength } from "./lib/log.ts";
+import { root } from "./lib/paths.ts";
+import { discoverServices } from "./lib/services.ts";
+import { loadTests } from "./lib/tests.ts";
+import { Cancelled, interactive, select } from "./lib/prompt.ts";
+import { allUp, appState, statusLine } from "./lib/state.ts";
+import { up } from "./commands/up/index.ts";
 import { children } from "./lib/spawn.ts";
 
 function mainHelp(): string {
@@ -29,6 +36,9 @@ const find = (id: string): Command | undefined => commands.find((c) => c.id === 
 
 export async function main(argv: string[]): Promise<number> {
   const [first, ...rest] = argv;
+  // No command on a terminal: the menu. Without one (pipes, CI, agents): the
+  // help, and exit 2, so nothing waits for input.
+  if (first === undefined && interactive()) return menu();
   if (first === undefined || first === "--help" || first === "-h") {
     process.stdout.write(mainHelp());
     return first === undefined ? 2 : 0;
@@ -60,6 +70,58 @@ export async function main(argv: string[]): Promise<number> {
   }
 }
 
+// banner is the box at the top of the menu, in the style of Claude Code's.
+function banner(): string {
+  const svcs = discoverServices();
+  const lines = [
+    `${accent("✻")} ${bold("bm")}  ${dim("encorev2 benchmark")}`,
+    "",
+    dim(`${svcs.length} services · ${loadTests.length} benchmarks · ${root.replace(homedir(), "~")}`),
+  ];
+  const w = Math.max(...lines.map(visibleLength)) + 2;
+  const row = (l: string) => `${dim("│")} ${l}${" ".repeat(w - visibleLength(l) - 1)}${dim("│")}`;
+  return `\n${dim(`╭${"─".repeat(w)}╮`)}\n${lines.map(row).join("\n")}\n${dim(`╰${"─".repeat(w)}╯`)}\n\n`;
+}
+
+// menu shows the commands that make sense in the app's current state, with
+// that state as a footer. It runs the pick, asking for its options, and comes
+// back until the user quits. A failed command is reported and the menu stays.
+async function menu(): Promise<number> {
+  const quit = Symbol("quit");
+  for (;;) {
+    const state = await appState();
+    process.stderr.write(banner());
+    const entries = commands.filter((c) => c.menu && (c.menu.show?.(state) ?? true));
+    let cmd: Command | typeof quit;
+    try {
+      cmd = await select(
+        undefined,
+        [...entries.map((c) => ({ label: c.menu!.label, value: c as Command | typeof quit })), { label: "Quit", value: quit }],
+        { footer: statusLine(state) },
+      );
+    } catch (err) {
+      if (err instanceof Cancelled) return 0;
+      throw err;
+    }
+    if (cmd === quit) return 0;
+    try {
+      const { values } = parseArgs({ args: [], options: parseConfig(cmd), strict: true });
+      await cmd.prompt?.(values);
+      if (cmd.menu?.needsApp && !allUp(state)) {
+        step("the app is not fully up; starting it first");
+        await up.run({ services: [], timeout: "300" });
+      }
+      step(`bm ${toArgv(cmd, values).join(" ")}`);
+      await cmd.run(values);
+    } catch (err) {
+      if (err instanceof Cancelled) continue;
+      if (!(err instanceof CliError || err instanceof UsageError)) throw err;
+      error(err.message);
+    }
+    process.stderr.write("\n");
+  }
+}
+
 // Ctrl-C: stop the children (ab, scripts) and exit 130.
 process.on("SIGINT", () => {
   for (const child of children) child.kill("SIGINT");
@@ -71,7 +133,10 @@ process.on("SIGINT", () => {
 try {
   process.exitCode = await main(process.argv.slice(2));
 } catch (err) {
-  if (err instanceof UsageError) {
+  if (err instanceof Cancelled) {
+    info("cancelled");
+    process.exitCode = 130;
+  } else if (err instanceof UsageError) {
     error(err.message);
     process.exitCode = 2;
   } else if (err instanceof CliError) {

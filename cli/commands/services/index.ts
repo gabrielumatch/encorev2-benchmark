@@ -10,6 +10,7 @@ export const services: Command = {
   usage: "bm services [--json]",
   flags: { json: { type: "boolean", description: "Print JSON instead of a table" } },
   examples: ["bm services", "bm services --json | jq -r '.[].name'"],
+  menu: { label: "List services" },
   async run(values) {
     const all = discoverServices().map((s) => ({ ...s, dir: relative(root, s.dir) }));
     if (values.json) {
