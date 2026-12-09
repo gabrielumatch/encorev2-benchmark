@@ -61,11 +61,18 @@ comes out this way: **[docs/results.md](docs/results.md)**.
 
 ## Quick start
 
-You need Encore, Go, Bun, Node, uv (it fetches Python 3.14) and Rust
-(`cargo`) on the PATH of the Encore daemon. `bm load` installs its load
-client, [oha](https://github.com/hatoo/oha), with Homebrew the first time. If you install a toolchain while the Encore daemon runs,
-restart the daemon. To run `bm` from any folder, link it once (or use
-`./bm` from the repo root):
+After cloning, check the machine:
+
+```sh
+./bm setup          # checks every tool and version the repo needs; offers the fixes it can run
+./bm setup --fix    # or run them without asking
+```
+
+It checks Encore (at the version the services pin), Go, Bun, Node, uv,
+Rust, oha, Encore's local Postgres, the packages each part needs, and that
+the Encore daemon sees the toolchains. For what it can't install itself
+(rustup, a daemon started from a shell without the tools), it prints the
+commands to run. To run `bm` from any folder, link it once:
 
 ```sh
 ln -sf "$PWD/bm" /opt/homebrew/bin/bm    # or ~/.local/bin
@@ -119,6 +126,7 @@ failure, 2 for bad flags and 130 after Ctrl-C.
 | `bm up` | Start the app (`encore run`) and the dashboard in the background; `--no-dashboard` skips the dashboard |
 | `bm down` | Stop the app and the dashboard |
 | `bm status` | Show which services answer (exit 1 if any is down) |
+| `bm setup` | Check that the machine has everything the repo needs, and fix what it can (`--fix` without asking, `--json` for CI) |
 | `bm load` | Load-test each service's own process with oha, one test at a time in every language (`--via app` goes through the app port instead); `--dry-run` prints the plan, `--no-save` skips the database |
 | `bm rerun --test <test>` | Run one benchmark again |
 | `bm history` | Latest 30 s result of each test, per language |

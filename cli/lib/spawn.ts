@@ -57,7 +57,7 @@ export async function which(cmd: string): Promise<boolean> {
 // requireTools fails before any side effect when a prerequisite is missing.
 export async function requireTools(tools: Record<string, string>): Promise<void> {
   for (const [tool, fix] of Object.entries(tools)) {
-    if (!(await which(tool))) throw new CliError(`${tool} is not installed. ${fix}`);
+    if (!(await which(tool))) throw new CliError(`${tool} is not installed. ${fix} \`bm setup\` checks everything the repo needs.`);
   }
 }
 
