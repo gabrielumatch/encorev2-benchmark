@@ -1,0 +1,70 @@
+import { join } from "node:path";
+import type { Command } from "../../lib/command.ts";
+import { CliError } from "../../lib/errors.ts";
+import { answers } from "../../lib/http.ts";
+import { step } from "../../lib/log.ts";
+import { root } from "../../lib/paths.ts";
+import { discoverServices, referenceId, resolveServices, splitList, type Service } from "../../lib/services.ts";
+import { run } from "../../lib/spawn.ts";
+
+// The request suites: each script prints one normalized line per request.
+const suites = [
+  { id: "crud", script: join(root, "bench", "parity.sh") },
+  { id: "bench", script: join(root, "bench", "parity-bench.sh") },
+];
+
+// firstDifference returns the first line where two outputs differ.
+export function firstDifference(a: string, b: string): { line: number; want: string; got: string } | undefined {
+  const x = a.split("\n");
+  const y = b.split("\n");
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    if (x[i] !== y[i]) return { line: i + 1, want: x[i] ?? "(missing)", got: y[i] ?? "(missing)" };
+  }
+  return undefined;
+}
+
+export const parity: Command = {
+  id: "parity",
+  summary: `Check that every service answers exactly like users-${referenceId}`,
+  effect: "read-only",
+  usage: "bm parity [--services <list>] [--json]",
+  flags: {
+    services: { type: "string", short: "s", multiple: true, description: `Services to compare with ${referenceId}. Default: all` },
+    json: { type: "boolean", description: "Print JSON instead of text" },
+  },
+  examples: ["bm parity", "bm parity -s node --json"],
+  async run(values) {
+    const all = discoverServices();
+    const ref = all.find((s) => s.id === referenceId)!;
+    const svcs = resolveServices(splitList(values.services as string[]), all).filter((s) => s !== ref);
+    for (const s of [ref, ...svcs]) {
+      if (!(await answers(s))) throw new CliError(`${s.name} is not answering. Start the app with \`./bm up\` first.`);
+    }
+
+    const output = async (svc: Service, script: string): Promise<string> =>
+      (await run("bash", [script, svc.name])).stdout;
+    const results = [];
+    for (const suite of suites) {
+      step(`${suite.id}: ${ref.name} (reference)`);
+      const want = await output(ref, suite.script);
+      for (const svc of svcs) {
+        step(`${suite.id}: ${svc.name}`);
+        const diff = firstDifference(want, await output(svc, suite.script));
+        results.push({ suite: suite.id, service: svc.name, identical: !diff, difference: diff ?? null });
+      }
+    }
+
+    const ok = results.every((r) => r.identical);
+    if (values.json) {
+      process.stdout.write(`${JSON.stringify({ ok, reference: ref.name, results }, null, 2)}\n`);
+    } else {
+      for (const r of results) {
+        process.stdout.write(`${r.suite.padEnd(6)} ${r.service.padEnd(14)} ${r.identical ? "identical" : "DIFFERS"}\n`);
+        if (r.difference) {
+          process.stdout.write(`  line ${r.difference.line}\n  ${ref.name}: ${r.difference.want}\n  ${r.service}: ${r.difference.got}\n`);
+        }
+      }
+    }
+    return ok ? 0 : 1;
+  },
+};

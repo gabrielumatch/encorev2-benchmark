@@ -66,21 +66,58 @@ Through the gateway: `http://127.0.0.1:4000/api/<svc>/users`. Use
 `127.0.0.1`, not `localhost`, if another process also listens on port 4000
 over IPv6.
 
-## Check that the services agree
+## The `bm` CLI
+
+`./bm` runs, checks and benchmarks the services. It runs on Node, which
+executes the TypeScript in `cli/` directly, and it never prompts, so scripts
+and agents can use it too. Results go to stdout and progress to stderr.
+`--json` prints a single JSON document. The exit code is 0 on success, 1 on
+failure, 2 for bad flags and 130 after Ctrl-C.
+
+| Command | What it does |
+|---|---|
+| `./bm services` | List the services found in `languages/` |
+| `./bm up` | Start `encore run` in the background and wait until every service answers |
+| `./bm status` | Show which services answer (exit 1 if any is down) |
+| `./bm parity` | Check that every service answers exactly like `users-go` |
+| `./bm load` | Load-test the benchmark endpoints with ApacheBench |
+| `./bm down` | Stop the `encore run` session (database data is kept) |
 
 ```sh
-bench/parity.sh users-go > /tmp/go.txt
-bench/parity.sh users-rust > /tmp/rust.txt
-diff /tmp/go.txt /tmp/rust.txt   # no output: same statuses and bodies
+./bm up
+./bm parity                                   # CRUD and benchmark endpoints, against users-go
+./bm load --tests sort,search                 # only these tests; groups expand (sort = sort:merge, sort:builtin)
+./bm load -s rust,go -t cpu --seconds 10      # some services, shorter runs
+./bm load --json --out results/run.json       # keep the numbers
+./bm load --dry-run                           # print the plan without running it
+./bm down
 ```
 
-The script runs 32 requests (valid ones, every validation error, 404, 409),
-replaces ids, timestamps and the run's random token, and prints status and
-body.
+Services can be named by folder (`go`) or by service name (`users-go`), in a
+comma list or as repeated flags. `./bm <command> --help` lists each
+command's flags.
+
+While `load` runs in a terminal, a progress line shows the current test,
+its progress, the overall percentage and the time left, and each result row
+prints as soon as its test ends. Without a terminal, the CLI prints one plain
+line per test instead.
+
+`./bm parity` runs `bench/parity.sh`, which makes 32 CRUD requests covering
+valid input, every validation error, 404 and 409, and `bench/parity-bench.sh`,
+which calls the benchmark endpoints. Each script replaces ids, timestamps and
+its run's random token, so two services' outputs can be compared line by
+line.
+
+Tests and type check:
+
+```sh
+node --test 'cli/test/*.test.ts'
+languages/node/node_modules/.bin/tsc -p cli
+```
 
 ## Benchmark endpoints
 
-Each service also has three endpoints that skip bcrypt and the database, so
+Each service also has five endpoints that skip bcrypt and the database, so
 they show the language and its HTTP stack. Each one is in its own file under
 `bench/` in the service (`src/bench/` in Rust):
 
@@ -89,27 +126,22 @@ they show the language and its HTTP stack. Each one is in its own file under
 | `GET /<svc>/ping`   | `{"ok":true}`                                     | Cost of the HTTP stack alone |
 | `GET /<svc>/json`   | Builds 1000 objects per request and serializes them (~87 KB) | Allocation and JSON encoding |
 | `GET /<svc>/cpu?n=N`| Counts primes up to N (default 50000, max 1000000) by trial division | Raw CPU work |
+| `GET /<svc>/sort?n=N&algo=merge\|builtin` | Generates N numbers (default 10,000) and sorts them with a hand-written merge sort or the standard library's sort | Loops and array access, or the standard sort |
+| `GET /<svc>/search?algo=linear\|binary\|hash` | Looks values up: a linear scan, a hand-written binary search, or the standard hash set | Simple loops, branches, or the standard hash set |
 
-`bench/parity-bench.sh <svc>` prints their output, so you can diff services
-as with the CRUD.
+Every service generates the same numbers with the same xorshift32 generator
+and a fixed seed, so sort and search return identical results everywhere,
+and `./bm parity` checks them.
 
-### Run
-
-```sh
-bench/load.sh                  # ~6.5 min: each service, each test, 30 s at concurrency 10
-bench/load.sh users-go         # one service
-SECONDS_PER_TEST=5 bench/load.sh  # a quick pass
-CPU_N=100000 bench/load.sh     # heavier /cpu requests
-```
-
-`bench/load.sh` runs ApacheBench (`ab`, preinstalled on macOS) with keep-alive,
-straight to each service on the app port, skipping the gateway. It also
-reports each service process's resident memory after its run.
+Run them with `./bm load` (see above). It uses ApacheBench (`ab`,
+preinstalled on macOS) with keep-alive, calls each service directly on the
+app port without the gateway, and reports each service process's resident
+memory after its tests.
 
 ## Results
 
 Measured on 2026-12-09 on an Apple M5 Pro (18 cores, 48 GB) under
-`encore run`. `bench/load.sh` ran one service at a time and one test at a
+`encore run`. The load test (then `bench/load.sh`, now `./bm load`) ran one service at a time and one test at a
 time, each for **30 s** with 10 concurrent keep-alive connections, after 50
 warm-up requests. Bun and Node were measured together in a later run, after
 the TypeScript service was split into `users-bun` and `users-node`. No request failed. Each test made between about 20,000
@@ -248,17 +280,122 @@ I/O and no libraries: the language and its compiler or VM alone.
 
 At n=10,000, each request probably does only tens of microseconds of work in
 Rust or Go, so the proxy still weighs a lot for them.
-`CPU_N=100000 bench/load.sh` makes the test weigh the language more.
+`./bm load -t cpu --cpu-n 100000` makes the test weigh the language more.
 
-### 4. Memory: process RSS after the load
+### 4. Sorting: `GET /sort?algo=merge|builtin`
+
+Each request generates 10,000 pseudo-random numbers and sorts them. Measured
+on 2026-12-09 in a separate run with the same settings (30 s, concurrency 10).
+
+**Hand-written merge sort (`algo=merge`)**
+
+| Service | req/s | % of fastest | min | avg | p50 | p75 | p90 | p95 | p99 | max |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Rust | 17,303 | 100% | 0.36 | 0.58 | 0.56 | 0.62 | 0.69 | 0.73 | 0.84 | 168.10 |
+| Go | 9,721 | 56% | 0.40 | 1.03 | 1.00 | 1.18 | 1.36 | 1.49 | 1.75 | 4.80 |
+| Bun | 2,191 | 13% | 1.05 | 4.56 | 4.07 | 4.52 | 7.37 | 8.23 | 9.39 | 24.48 |
+| Node | 1,513 | 9% | 1.03 | 6.61 | 6.09 | 7.03 | 9.70 | 12.15 | 14.95 | 59.46 |
+| Python | 144 | 0.8% | 7.31 | 69.22 | 68.88 | 69.62 | 70.48 | 71.71 | 82.26 | 109.37 |
+
+**Standard library sort (`algo=builtin`)**
+
+| Service | req/s | % of fastest | min | avg | p50 | p75 | p90 | p95 | p99 | max |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Rust | 31,964 | 100% | 0.17 | 0.31 | 0.30 | 0.34 | 0.38 | 0.41 | 0.49 | 154.49 |
+| Go | 10,345 | 32% | 0.34 | 0.97 | 0.94 | 1.12 | 1.28 | 1.40 | 1.65 | 15.74 |
+| Bun | 835 | 3% | 1.73 | 11.98 | 10.85 | 11.64 | 13.66 | 21.34 | 23.24 | 35.16 |
+| Node | 742 | 2% | 1.75 | 13.48 | 12.19 | 12.83 | 22.52 | 24.30 | 26.52 | 39.18 |
+| Python | 453 | 1% | 2.62 | 22.05 | 21.76 | 22.17 | 22.77 | 23.46 | 28.79 | 41.06 |
+
+**What it measures.** `merge` is the same bottom-up merge sort, written by
+hand in every language: about 130,000 comparisons and copies between two
+arrays, with nothing from a library. `builtin` is what you would write in
+practice: `sort_unstable` (Rust), `slices.Sort` (Go),
+`Array.prototype.sort` with a numeric comparator (Bun, Node) and `list.sort`
+(Python). Both include generating the numbers, which every request does.
+
+**Why these results.**
+
+- **Rust** compiles the loops to tight native code, and LLVM removes most
+  array bounds checks. Its standard `sort_unstable`, a pdqsort specialized for
+  `u32` at compile time, is almost twice as fast as its merge sort.
+- **Go** also runs native code on several cores, but keeps more bounds checks
+  and optimizes less, so it reaches 56% of Rust with the same algorithm. Its
+  `slices.Sort` is barely faster than its own merge sort.
+- **Bun and Node** compile the merge sort with their JIT, but the fastest
+  request (about 1 ms against Go's 0.40 ms) shows the code is already 2.5
+  times slower before any queueing, and the 10 connections then share one
+  core. Their built-in sort is *slower* than the hand-written one, 2.6 times
+  on Bun and 2 times on Node: `Array.prototype.sort` calls the comparator
+  function `(a, b) => a - b` for every comparison, and that call costs more
+  than the comparison itself.
+- **Python** is the reverse. Its merge sort is interpreted, line by line,
+  and comes last at 0.8% of Rust. Its `list.sort` is Timsort written in C,
+  three times faster than its own merge sort. It stays last because the
+  request still generates the 10,000 numbers in interpreted Python, which
+  likely takes most of its 2.62 ms minimum.
+
+### 5. Searching: `GET /search?algo=linear|binary|hash`
+
+| `algo` | Data, rebuilt on every request | Lookups |
+|---|---|---|
+| `linear` | 10,000 pseudo-random numbers | 100 values, half present, each found by scanning from the start |
+| `binary` | The sorted list 0, 2, 4, … (100,000 items) | 10,000 pseudo-random values, with a hand-written binary search |
+| `hash` | A standard hash set of 100,000 pseudo-random numbers | 10,000 pseudo-random values |
+
+| Service | linear req/s | % | binary req/s | % | hash req/s | % |
+|---|---:|---:|---:|---:|---:|---:|
+| Rust | 20,774 | 100% | 12,337 | 100% | 6,079 | 100% |
+| Go | 13,951 | 67% | 6,554 | 53% | 3,489 | 57% |
+| Node | 3,369 | 16% | 1,004 | 8% | 328 | 5% |
+| Bun | 2,995 | 14% | 1,168 | 9% | 488 | 8% |
+| Python | 118 | 0.6% | 76 | 0.6% | 45 | 0.7% |
+
+Latency (ms) at p50 / p99:
+
+| Service | linear | binary | hash |
+|---|---:|---:|---:|
+| Rust | 0.46 / 0.68 | 0.80 / 1.24 | 1.61 / 2.37 |
+| Go | 0.69 / 1.24 | 1.48 / 2.62 | 2.77 / 4.98 |
+| Node | 2.62 / 5.74 | 8.46 / 22.00 | 27.00 / 59.75 |
+| Bun | 2.98 / 6.59 | 7.53 / 18.56 | 17.91 / 44.30 |
+| Python | 84.27 / 94.65 | 137.36 / 198.00 | 215.38 / 316.69 |
+
+**What it measures.** `linear` is the simplest possible loop: about 750,000
+comparisons per request. `binary` makes many small, unpredictable branches
+(17 steps per lookup) and first builds a 100,000-item list. `hash` measures
+the standard hash set: inserting 100,000 numbers, then 10,000 lookups. In
+every case, building the data is part of the request.
+
+**Why these results.**
+
+- **Rust and Go** keep their lead in all three. In `hash`, Rust is still
+  first with its default SipHash hasher, which resists hash-flooding attacks
+  and is not the fastest one available.
+- **Node beats Bun only in `linear`** (3,369 against 2,995 req/s), the one
+  test that is nothing but a tight loop over an array, which V8 optimizes
+  well. Wherever more data is allocated (`binary`, `hash`), Bun is ahead,
+  and in `hash`, inserting 100,000 numbers into a `Set`, Bun does 49% more
+  requests than Node.
+- **Python** stays below 1% of Rust in all three. In `hash`, the set itself
+  is implemented in C, but the request still runs 110,000 interpreted
+  iterations to generate and insert the numbers, so each request takes at
+  least 24 ms.
+
+**Rust's `max` in both sections.** Rust ran last in this round, while other
+work ran on the same machine. Its slowest requests, 148 to 417 ms, most
+likely come from that rather than from Rust: its p99 stays under 2.4 ms in
+every test.
+
+### 6. Memory: process RSS after the load
 
 | Service | RSS after the latest 30 s run | vs best | Range over all runs |
 |---|---:|---:|---:|
 | Python | 51 MB | best | 51–100 MB |
 | Rust | 61 MB | +20% | 61–92 MB |
 | Go | 91 MB | +78% | 83–91 MB |
-| Bun | 154 MB | +202% | 137–172 MB |
-| Node | 249 MB | +388% | one run |
+| Bun | 154 MB | +202% | 91–172 MB |
+| Node | 249 MB | +388% | 249–460 MB |
 
 **What it measures.** The resident memory of each service process after its
 tests. For Bun, the latest run and the range over four runs. For the others,
@@ -272,11 +409,12 @@ by tens of MB between runs, because each runtime returns freed memory to the
 system at its own moments. So read this table as a ranking, not as exact
 values. The two JavaScript runtimes are clearly the heaviest: each adds its
 engine, its JIT-compiled code and a garbage-collected heap that grows under
-load. Node is the largest at about 250 MB. V8 lets its heap grow a lot before
+load. Node is the largest: about 250 MB after the ping, json and cpu tests,
+and 460 MB after the sort and search tests, which allocate far more. V8 lets its heap grow a lot before
 a major collection, which is also why Node had the slowest single request
 (237 ms) in `json`.
 
-### 5. Startup: build done to ready, from the `encore run` log
+### 7. Startup: build done to ready, from the `encore run` log
 
 | Service | Startup | vs best |
 |---|---:|---:|
@@ -298,7 +436,7 @@ the binary, so these numbers mostly measure Encore's dev tooling. The
 compiled binaries start faster than this when run directly, and their build
 time (about 1.5 s for Go and 5.6 s for Rust, incremental) is not included.
 
-### 6. CRUD write with bcrypt: `PATCH /users/{id}` with a password
+### 8. CRUD write with bcrypt: `PATCH /users/{id}` with a password
 
 Five sequential requests with `bcrypt_cost = 10`:
 

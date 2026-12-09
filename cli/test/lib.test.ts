@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+import { test } from "node:test";
+import { abArgs, parseAb } from "../lib/ab.ts";
+import { UsageError } from "../lib/errors.ts";
+import { root } from "../lib/paths.ts";
+import { discoverServices, resolveServices, splitList } from "../lib/services.ts";
+import { loadTests, resolveTests } from "../lib/tests.ts";
+import { firstDifference } from "../commands/parity/index.ts";
+import { loadOptions, plan, positiveInt } from "../commands/load/index.ts";
+
+const services = discoverServices();
+
+test("discovers the five services, by folder", () => {
+  assert.deepEqual(services.map((s) => s.id), ["bun", "go", "node", "python", "rust"]);
+  assert.equal(services.find((s) => s.id === "go")?.name, "users-go");
+});
+
+test("splitList accepts comma lists and repeated flags", () => {
+  assert.deepEqual(splitList(["go,rust", " bun ", ""]), ["go", "rust", "bun"]);
+  assert.deepEqual(splitList(undefined), []);
+});
+
+test("resolveServices: folder or name, any case, no duplicates; empty means all", () => {
+  assert.deepEqual(resolveServices(["GO", "users-go", "rust"], services).map((s) => s.id), ["go", "rust"]);
+  assert.equal(resolveServices([], services).length, 5);
+  assert.throws(() => resolveServices(["cobol"], services), UsageError);
+});
+
+test("resolveTests: ids and groups, in catalog order", () => {
+  assert.deepEqual(resolveTests(["search:hash", "ping"]).map((t) => t.id), ["ping", "search:hash"]);
+  assert.deepEqual(resolveTests(["sort"]).map((t) => t.id), ["sort:merge", "sort:builtin"]);
+  assert.equal(resolveTests([]).length, loadTests.length);
+  assert.throws(() => resolveTests(["fft"]), UsageError);
+});
+
+test("positiveInt rejects zero, negatives, fractions and text", () => {
+  assert.equal(positiveInt("seconds", "30", 3600), 30);
+  for (const bad of ["0", "-1", "1.5", "abc", "", "3601"]) {
+    assert.throws(() => positiveInt("seconds", bad, 3600), UsageError, bad);
+  }
+});
+
+test("plan runs one service at a time, with the cpu n in the URL", () => {
+  const opts = loadOptions({ services: ["rust,go"], tests: ["cpu", "ping"], seconds: "5", concurrency: "10", "cpu-n": "500" });
+  assert.deepEqual(
+    plan(opts).map((r) => `${r.service.id} ${r.test.id}`),
+    ["rust ping", "rust cpu", "go ping", "go cpu"],
+  );
+  assert.match(plan(opts)[1]!.url, /\/users-rust\/users-rust\/cpu\?n=500$/);
+});
+
+test("abArgs uses keep-alive, a time limit and the CSV", () => {
+  assert.deepEqual(abArgs({ seconds: 30, concurrency: 10, csvPath: "/t.csv", url: "http://x/" }),
+    ["-k", "-q", "-t", "30", "-n", "100000000", "-c", "10", "-e", "/t.csv", "http://x/"]);
+});
+
+test("parseAb reads the summary and fractional percentiles", () => {
+  const stdout = [
+    "Complete requests:      1200",
+    "Failed requests:        2",
+    "Non-2xx responses:      3",
+    "Requests per second:    400.50 [#/sec] (mean)",
+    "Time per request:       24.969 [ms] (mean)",
+    "Time per request:       2.497 [ms] (mean, across all concurrent requests)",
+  ].join("\n");
+  const csv = ["Percentage served,Time in ms", ...Array.from({ length: 101 }, (_, p) => `${p},${(p / 10).toFixed(3)}`)].join("\n");
+  const r = parseAb(stdout, csv);
+  assert.equal(r.requests, 1200);
+  assert.equal(r.rps, 400.5);
+  assert.equal(r.failed, 5);
+  assert.deepEqual(r.latencyMs, { min: 0, avg: 24.969, p50: 5, p75: 7.5, p90: 9, p95: 9.5, p99: 9.9, max: 10 });
+});
+
+test("parseAb fails when ab aborted", () => {
+  assert.throws(() => parseAb("Test aborted after 10 failures\n", ""), /Test aborted after 10 failures/);
+});
+
+test("firstDifference names the first differing line", () => {
+  assert.equal(firstDifference("a\nb", "a\nb"), undefined);
+  assert.deepEqual(firstDifference("a\nb", "a\nc"), { line: 2, want: "b", got: "c" });
+  assert.deepEqual(firstDifference("a", "a\nb"), { line: 2, want: "(missing)", got: "b" });
+});
+
+// Smoke tests of the real entry point: help exits 0, bad input exits 2, and
+// nothing waits for input without a TTY.
+const bm = (...args: string[]) =>
+  spawnSync(join(root, "bm"), args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 15000 });
+
+test("--help exits 0 for the CLI and every command", () => {
+  assert.equal(bm("--help").status, 0);
+  for (const id of ["services", "up", "status", "parity", "load", "down"]) {
+    assert.equal(bm(id, "--help").status, 0, id);
+    assert.equal(bm("help", id).status, 0, id);
+  }
+});
+
+test("usage errors exit 2 before doing anything", () => {
+  assert.equal(bm().status, 2);
+  assert.equal(bm("nope").status, 2);
+  assert.equal(bm("load", "--bogus").status, 2);
+  assert.equal(bm("load", "-s", "cobol").status, 2);
+  assert.equal(bm("load", "--seconds", "0").status, 2);
+});
+
+test("load --dry-run prints the plan on stdout and talks on stderr", () => {
+  const r = bm("load", "-s", "go", "-t", "ping", "--dry-run");
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, "users-go ping http://127.0.0.1:4000/users-go/users-go/ping\n");
+  assert.match(r.stderr, /1 runs/);
+});

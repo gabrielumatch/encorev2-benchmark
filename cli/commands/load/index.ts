@@ -1,0 +1,158 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { abArgs, parseAb, type AbResult } from "../../lib/ab.ts";
+import type { Command } from "../../lib/command.ts";
+import { CliError, UsageError } from "../../lib/errors.ts";
+import { answers, directUrl } from "../../lib/http.ts";
+import { info } from "../../lib/log.ts";
+import { Progress } from "../../lib/progress.ts";
+import { rssMb } from "../../lib/rss.ts";
+import { discoverServices, resolveServices, splitList, type Service } from "../../lib/services.ts";
+import { requireTools, run } from "../../lib/spawn.ts";
+import { loadTests, resolveTests, type LoadTest } from "../../lib/tests.ts";
+
+const WARMUP_REQUESTS = 50;
+
+export interface LoadOptions {
+  services: Service[];
+  tests: LoadTest[];
+  seconds: number;
+  concurrency: number;
+  cpuN: number;
+}
+
+export interface LoadRow extends AbResult {
+  service: string;
+  test: string;
+}
+
+// positiveInt validates a numeric flag before anything runs.
+export function positiveInt(name: string, raw: unknown, max: number): number {
+  const s = String(raw);
+  if (!/^[0-9]+$/.test(s) || Number(s) < 1 || Number(s) > max) {
+    throw new UsageError(`--${name} must be an integer from 1 to ${max}, got "${s}"`);
+  }
+  return Number(s);
+}
+
+export function loadOptions(values: Record<string, unknown>): LoadOptions {
+  return {
+    services: resolveServices(splitList(values.services as string[]), discoverServices()),
+    tests: resolveTests(splitList(values.tests as string[])),
+    seconds: positiveInt("seconds", values.seconds, 3600),
+    concurrency: positiveInt("concurrency", values.concurrency, 1000),
+    cpuN: positiveInt("cpu-n", values["cpu-n"], 1000000),
+  };
+}
+
+// plan lists every (service, test) run, one service at a time.
+export function plan(opts: LoadOptions): { service: Service; test: LoadTest; url: string }[] {
+  return opts.services.flatMap((service) =>
+    opts.tests.map((test) => ({ service, test, url: directUrl(service, test.path(opts)) })),
+  );
+}
+
+const num = (n: number, digits = 2): string => (Number.isFinite(n) ? n.toFixed(digits) : "?");
+const COLS = ["service", "test", "req/s", "min", "avg", "p50", "p75", "p90", "p95", "p99", "max", "fail"];
+const WIDTHS = [14, 15, 9, 7, 7, 7, 7, 7, 7, 7, 8, 5];
+const line = (cells: string[]): string =>
+  cells.map((c, i) => (i < 2 ? c.padEnd(WIDTHS[i]!) : c.padStart(WIDTHS[i]!))).join(" ");
+
+export function formatRow(r: LoadRow): string {
+  const l = r.latencyMs;
+  return line([
+    r.service, r.test, num(r.rps, 0), num(l.min), num(l.avg), num(l.p50), num(l.p75),
+    num(l.p90), num(l.p95), num(l.p99), num(l.max), String(r.failed),
+  ]);
+}
+
+export const load: Command = {
+  id: "load",
+  summary: "Load-test the benchmark endpoints with ApacheBench, one service and one test at a time",
+  effect: "read-only",
+  usage: "bm load [--services <list>] [--tests <list>] [--seconds <n>] [--json] [--out <file>]",
+  flags: {
+    services: { type: "string", short: "s", multiple: true, description: "Services to test, by folder or name (comma list or repeated). Default: all" },
+    tests: { type: "string", short: "t", multiple: true, description: `Tests or groups to run (${loadTests.map((t) => t.id).join(", ")}; groups: sort, search). Default: all` },
+    seconds: { type: "string", default: "30", description: "Length of each test" },
+    concurrency: { type: "string", short: "c", default: "10", description: "Concurrent keep-alive connections" },
+    "cpu-n": { type: "string", default: "10000", description: "n for the cpu test" },
+    json: { type: "boolean", description: "Print one JSON document on stdout instead of the table" },
+    out: { type: "string", description: "Also write the JSON results to this file" },
+    "dry-run": { type: "boolean", description: "Print the plan without running it" },
+  },
+  examples: [
+    "bm load --tests sort,search",
+    "bm load -s rust,go -t cpu --seconds 10",
+    "bm load --json --out results/$(date +%F).json",
+  ],
+  async run(values) {
+    const opts = loadOptions(values);
+    const runs = plan(opts);
+    const perRun = opts.seconds + 1;
+    info(`${runs.length} runs: ${opts.services.length} services × ${opts.tests.length} tests, ${opts.seconds}s each, concurrency ${opts.concurrency} (~${Math.ceil((runs.length * perRun) / 60)} min)`);
+    if (values["dry-run"]) {
+      for (const r of runs) process.stdout.write(`${r.service.name} ${r.test.id} ${r.url}\n`);
+      return 0;
+    }
+
+    await requireTools({ ab: "It ships with macOS; elsewhere install apache2-utils." });
+    for (const svc of opts.services) {
+      if (!(await answers(svc))) throw new CliError(`${svc.name} is not answering. Start the app with \`./bm up\` first.`);
+    }
+
+    const json = Boolean(values.json);
+    const rows: LoadRow[] = [];
+    const memory: { service: string; rssMb: number | null }[] = [];
+    const progress = new Progress(runs.length, perRun);
+    const tmp = mkdtempSync(join(tmpdir(), "bm-load-"));
+    const csvPath = join(tmp, "percentiles.csv");
+    if (!json) process.stdout.write(`${line(COLS)}\n`);
+    try {
+      for (const svc of opts.services) {
+        for (const r of runs.filter((x) => x.service === svc)) {
+          progress.start(`${svc.name} ${r.test.id}`);
+          await run("ab", ["-k", "-q", "-n", String(WARMUP_REQUESTS), "-c", String(opts.concurrency), r.url], { allowFail: true });
+          const ab = await run("ab", abArgs({ seconds: opts.seconds, concurrency: opts.concurrency, csvPath, url: r.url }), { allowFail: true });
+          progress.finish();
+          let result: AbResult;
+          try {
+            result = parseAb(ab.stdout + ab.stderr, readFileSync(csvPath, "utf8"));
+          } catch (err) {
+            throw new CliError(`${svc.name} ${r.test.id}: ${(err as Error).message}`);
+          }
+          const row = { service: svc.name, test: r.test.id, ...result };
+          rows.push(row);
+          if (!json) process.stdout.write(`${formatRow(row)}\n`);
+        }
+        const rss = await rssMb(svc);
+        memory.push({ service: svc.name, rssMb: rss ?? null });
+        if (!json) process.stdout.write(`${line([svc.name, "rss", rss === undefined ? "?" : `${rss} MB`])}\n`);
+      }
+    } finally {
+      progress.stop();
+      rmSync(tmp, { recursive: true, force: true });
+    }
+
+    const doc = {
+      ok: rows.every((r) => r.failed === 0),
+      measuredAt: new Date().toISOString(),
+      config: { seconds: opts.seconds, concurrency: opts.concurrency, cpuN: opts.cpuN },
+      results: rows,
+      memory,
+    };
+    if (json) process.stdout.write(`${JSON.stringify(doc, null, 2)}\n`);
+    if (values.out) {
+      const out = resolve(String(values.out));
+      mkdirSync(dirname(out), { recursive: true });
+      writeFileSync(out, `${JSON.stringify(doc, null, 2)}\n`);
+      info(`results written to ${out}`);
+    }
+    if (!doc.ok) {
+      info("some requests failed; see the fail column");
+      return 1;
+    }
+    return 0;
+  },
+};

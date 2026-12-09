@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Runs the bm CLI (cli/main.ts) with Node, which runs TypeScript directly.
+exec node --disable-warning=ExperimentalWarning "$(dirname "$0")/cli/main.ts" "$@"

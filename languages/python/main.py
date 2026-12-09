@@ -7,7 +7,7 @@ GET    /users-python/users/{id}  get one
 PATCH  /users-python/users/{id}  update {"username": "...", "password": "..."}, either field optional
 DELETE /users-python/users/{id}  delete one
 
-Benchmark endpoints: /users-python/ping, /json and /cpu (see bench/, one module each).
+Benchmark endpoints: /users-python/ping, /json, /cpu, /sort and /search (see bench/, one module each).
 
 Bodies and ids are parsed by hand, not by Pydantic, so that every invalid
 input gets the same 400 and message as in the other languages.
