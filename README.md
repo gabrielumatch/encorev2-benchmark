@@ -71,6 +71,54 @@ The script runs 32 requests (valid ones, every validation error, 404, 409),
 replaces ids, timestamps and the run's random token, and prints status and
 body.
 
+## Benchmark endpoints
+
+Each service also has three endpoints that skip bcrypt and the database, so
+they show the language and its HTTP stack. Each one is in its own file under
+`bench/` in the service (`src/bench/` in Rust):
+
+| Endpoint            | What it does                                      | What it measures          |
+|---------------------|---------------------------------------------------|---------------------------|
+| `GET /<svc>/ping`   | `{"ok":true}`                                     | Cost of the HTTP stack alone |
+| `GET /<svc>/json`   | Builds 1000 objects per request and serializes them (~87 KB) | Allocation and JSON encoding |
+| `GET /<svc>/cpu?n=N`| Counts primes up to N (default 50000, max 1000000) by trial division | Raw CPU work |
+
+`bench/parity-bench.sh <svc>` prints their output, so you can diff services
+as with the CRUD.
+
+### Run
+
+```sh
+bench/load.sh                  # ~25 s: each service, each test, 2 s at concurrency 10
+bench/load.sh users-go         # one service
+CPU_N=100000 bench/load.sh     # heavier /cpu requests
+```
+
+`bench/load.sh` runs ApacheBench (`ab`, preinstalled on macOS) with keep-alive,
+straight to each service on the app port, skipping the gateway. It also
+reports each service process's resident memory after its run.
+
+### Results
+
+2026-12-09, Apple M5 Pro (18 cores, 48 GB), `encore run`, concurrency 10,
+2 s per test, `/cpu?n=10000`:
+
+| Service          | ping req/s | json req/s | cpu req/s | json p99 | cpu p99 | RSS after load |
+|------------------|-----------:|-----------:|----------:|---------:|--------:|---------------:|
+| users-rust       |     52,087 |     16,395 |    36,866 |   1 ms   |  1 ms   |  92 MB |
+| users-go         |     34,870 |      7,391 |    24,601 |   3 ms   |  1 ms   |  83 MB |
+| users-typescript |     42,612 |      7,478 |    15,328 |   3 ms   |  2 ms   | 170 MB |
+| users-python     |     14,754 |      1,481 |       592 |  12 ms   | 27 ms   |  87 MB |
+
+Startup after build, from the `encore run` log: TypeScript 0.11 s, Python
+0.47 s, Go 0.52 s, Rust 0.58 s.
+
+Every request goes through Encore's local app-port proxy, which also costs
+time. With `ping` and with `cpu` at n=10000, that cost is a large part of what
+is measured for Rust, Go and Bun, so the gaps between them look smaller than
+they are. Python's `cpu` number is mostly Python itself: one process, with the
+GIL. Raise `CPU_N` to make `/cpu` measure the language more and the proxy less.
+
 ## Benchmark caveats
 
 `encore run` is dev mode, with a single Python process and tracing on for

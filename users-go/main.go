@@ -6,6 +6,12 @@
 //	GET    /users-go/users/{id}  get one
 //	PATCH  /users-go/users/{id}  update {"username": "...", "password": "..."}, either field optional
 //	DELETE /users-go/users/{id}  delete one
+//
+// Benchmark endpoints (package bench, one file each):
+//
+//	GET    /users-go/ping        {"ok":true}
+//	GET    /users-go/json        1000 generated objects, serialized
+//	GET    /users-go/cpu?n=N     count primes <= N by trial division
 package main
 
 import (
@@ -23,6 +29,7 @@ import (
 	"sdk.encore.dev/v2/config"
 	"sdk.encore.dev/v2/storage/postgres"
 	"sdk.encore.dev/v2/storage/postgres/sqlerr"
+	"users_go/bench"
 )
 
 const prefix = "/users-go/users"
@@ -81,6 +88,9 @@ func main() {
 	mux.HandleFunc("GET "+prefix+"/{id}", getUser)
 	mux.HandleFunc("PATCH "+prefix+"/{id}", updateUser)
 	mux.HandleFunc("DELETE "+prefix+"/{id}", deleteUser)
+	mux.HandleFunc("GET /users-go/ping", bench.Ping)
+	mux.HandleFunc("GET /users-go/json", bench.JSON)
+	mux.HandleFunc("GET /users-go/cpu", bench.CPU)
 
 	if err := encore.Run(mux); err != nil {
 		log.Fatal(err)

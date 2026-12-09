@@ -6,12 +6,17 @@
 //   GET    /users-typescript/users/:id   get one
 //   PATCH  /users-typescript/users/:id   update {"username": "...", "password": "..."}, either field optional
 //   DELETE /users-typescript/users/:id   delete one
+//
+// Benchmark endpoints: /users-typescript/ping, /json and /cpu (see bench/, one file each).
 import { listenAddr, start } from "@encore.dev/sdk";
 import { config } from "@encore.dev/sdk/config";
 import log from "@encore.dev/sdk/log";
 import { onShutdown } from "@encore.dev/sdk/shutdown";
 import { Database, DatabaseError, ErrorCode } from "@encore.dev/sdk/storage/postgres";
 import { instrument } from "@encore.dev/sdk/tracing/bun";
+import { cpu } from "./bench/cpu";
+import { jsonItems } from "./bench/json";
+import { ping } from "./bench/ping";
 
 const prefix = "/users-typescript/users";
 
@@ -172,7 +177,13 @@ async function deleteUser(id: bigint): Promise<Response> {
 }
 
 async function route(req: Request): Promise<Response> {
-  const { pathname } = new URL(req.url);
+  const url = new URL(req.url);
+  const { pathname } = url;
+  if (req.method === "GET") {
+    if (pathname === "/users-typescript/ping") return ping();
+    if (pathname === "/users-typescript/json") return jsonItems();
+    if (pathname === "/users-typescript/cpu") return cpu(url);
+  }
   if (pathname === prefix) {
     if (req.method === "GET") return listUsers();
     if (req.method === "POST") return createUser(req);

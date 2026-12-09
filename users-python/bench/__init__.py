@@ -1,0 +1,11 @@
+"""Benchmark endpoints, one module each. Every users-* service implements
+them with the same behavior and output."""
+
+from fastapi import APIRouter
+
+from . import cpu, json, ping
+
+router = APIRouter(prefix="/users-python")
+router.add_api_route("/ping", ping.ping, methods=["GET"])
+router.add_api_route("/json", json.json_items, methods=["GET"])
+router.add_api_route("/cpu", cpu.cpu, methods=["GET"])

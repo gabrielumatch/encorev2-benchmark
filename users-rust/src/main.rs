@@ -7,8 +7,12 @@
 //!   PATCH  /users-rust/users/{id}   update {"username": "...", "password": "..."}, either field optional
 //!   DELETE /users-rust/users/{id}   delete one
 //!
+//! Benchmark endpoints: /users-rust/ping, /json and /cpu (see src/bench/, one file each).
+//!
 //! Bodies and ids are parsed by hand, not by Axum's extractors, so that every
 //! invalid input gets the same 400 and message as in the other languages.
+
+mod bench;
 
 use axum::body::Bytes;
 use axum::extract::Path;
@@ -256,6 +260,10 @@ async fn main() -> Result<(), encore::Error> {
             get(get_user).patch(update_user).delete(delete_user),
         );
     // The service receives the full path, its /users-rust prefix included.
+    let users = users
+        .route("/ping", get(bench::ping))
+        .route("/json", get(bench::json_items))
+        .route("/cpu", get(bench::cpu));
     let app = Router::new().nest("/users-rust", users);
     encore::run(app).await
 }

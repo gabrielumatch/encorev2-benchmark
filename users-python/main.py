@@ -7,6 +7,8 @@ GET    /users-python/users/{id}  get one
 PATCH  /users-python/users/{id}  update {"username": "...", "password": "..."}, either field optional
 DELETE /users-python/users/{id}  delete one
 
+Benchmark endpoints: /users-python/ping, /json and /cpu (see bench/, one module each).
+
 Bodies and ids are parsed by hand, not by Pydantic, so that every invalid
 input gets the same 400 and message as in the other languages.
 """
@@ -19,6 +21,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import bcrypt
+import bench
 import encore
 from encore.config import Config
 from encore.storage import postgres
@@ -218,6 +221,7 @@ async def delete_user(raw_id: str) -> Response:
 
 app = FastAPI(title=SERVICE, docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(router)
+app.include_router(bench.router)
 
 
 @app.exception_handler(Exception)
