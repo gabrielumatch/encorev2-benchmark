@@ -10,7 +10,7 @@ import { root, runLog, stateDir, toolEnv } from "../../lib/paths.ts";
 import { discoverServices, resolveServices, splitList } from "../../lib/services.ts";
 import { requireTools, run } from "../../lib/spawn.ts";
 import { allUp } from "../../lib/state.ts";
-import { dashboardInstalled, dashboardLog, dashboardUp, dashboardUrl, startDashboard } from "../../lib/dashboard.ts";
+import { dashboardLog, dashboardUp, dashboardUrl, ensureDashboardDeps, startDashboard } from "../../lib/dashboard.ts";
 
 // waitForDashboard waits until the dashboard answers; its first page compiles
 // on the first request, so this also warms it up.
@@ -57,7 +57,7 @@ export const up: Command = {
     const svcs = resolveServices(splitList(values.services as string[]), discoverServices());
     const timeout = Number(values.timeout);
     if (!Number.isInteger(timeout) || timeout < 1) throw new UsageError(`--timeout must be a positive integer, got "${values.timeout}"`);
-    await requireTools({ encore: "Install it from https://encore.dev/docs/install." });
+    await requireTools({ encore: "Install it from https://encore.dev/docs/install.", ...(values["no-dashboard"] ? {} : { npm: "It comes with Node: https://nodejs.org." }) });
 
     if (await sessionOpen()) {
       step("an encore run session is already open");
@@ -71,12 +71,11 @@ export const up: Command = {
     }
 
     // The dashboard starts alongside, so it compiles while the services build.
-    const withDashboard = !values["no-dashboard"] && dashboardInstalled();
+    const withDashboard = !values["no-dashboard"];
     if (withDashboard && !(await dashboardUp())) {
+      await ensureDashboardDeps();
       startDashboard();
       step(`started the dashboard (log: ${dashboardLog})`);
-    } else if (!values["no-dashboard"] && !dashboardInstalled()) {
-      step("dashboard not installed, skipped: (cd dashboard && npm install)");
     }
 
     const started = Date.now();

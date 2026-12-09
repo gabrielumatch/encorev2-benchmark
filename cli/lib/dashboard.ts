@@ -1,9 +1,11 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { join } from "node:path";
 import { dbPath } from "./db.ts";
 import { root, stateDir } from "./paths.ts";
+import { run } from "./spawn.ts";
+import { step } from "./log.ts";
 
 // The results dashboard (dashboard/, Next.js). `bm up` starts it in the
 // background next to the app and `bm down` stops it. It is not part of the
@@ -14,7 +16,26 @@ export const dashboardUrl = `http://localhost:${dashboardPort}`;
 export const dashboardLog = join(stateDir, "dashboard.log");
 const pidFile = join(stateDir, "dashboard.pid");
 
-export const dashboardInstalled = (): boolean => existsSync(join(dashboardDir, "node_modules"));
+// depsCurrent reports whether node_modules matches package-lock.json: npm
+// writes node_modules/.package-lock.json on every install, so it is older
+// than the lock file when the lock changed since (a pull, a new package).
+export function depsCurrent(): boolean {
+  try {
+    return statSync(join(dashboardDir, "node_modules", ".package-lock.json")).mtimeMs >= statSync(join(dashboardDir, "package-lock.json")).mtimeMs;
+  } catch {
+    return false;
+  }
+}
+
+// ensureDashboardDeps installs the dashboard's dependencies from its lock
+// file when they are missing or out of date, so nobody has to run npm.
+export async function ensureDashboardDeps(): Promise<void> {
+  if (depsCurrent()) return;
+  const started = Date.now();
+  step("installing the dashboard's dependencies (npm ci)…");
+  await run("npm", ["ci", "--no-audit", "--no-fund"], { cwd: dashboardDir });
+  step(`installed in ${Math.round((Date.now() - started) / 1000)}s`);
+}
 
 // dashboardUp reports whether our dashboard answers on its port, on a new
 // connection, checking its health route so another server there does not count.

@@ -5,8 +5,8 @@ writes. It is not part of the Encore app: it reads the database read-only on
 every request, so a new run shows on the next reload.
 
 ```sh
-(cd dashboard && npm install)   # once
 bm up                           # starts it with the app, on http://localhost:3100
+                                # (and runs npm ci first when its packages are missing or out of date)
 bm ui                           # opens it in the browser
 ```
 

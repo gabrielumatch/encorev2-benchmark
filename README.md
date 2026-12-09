@@ -48,17 +48,17 @@ result comes out this way: **[docs/results.md](docs/results.md)**.
 You need Encore, Go, Bun, Node, uv (it fetches Python 3.14) and Rust
 (`cargo`) on the PATH of the Encore daemon, and ApacheBench (`ab`, built
 into macOS). If you install a toolchain while the Encore daemon runs,
-restart the daemon. Then, once:
+restart the daemon. To run `bm` from any folder, link it once (or use
+`./bm` from the repo root):
 
 ```sh
-(cd dashboard && npm install)            # the dashboard's dependencies
-ln -sf "$PWD/bm" /opt/homebrew/bin/bm    # run bm from any folder (or ~/.local/bin)
+ln -sf "$PWD/bm" /opt/homebrew/bin/bm    # or ~/.local/bin
 ```
 
-And every time:
+Then:
 
 ```sh
-bm up        # start the app and the dashboard; waits until they answer
+bm up        # start the app and the dashboard (installing its packages if needed)
 bm           # the menu: run benchmarks, see results, open the dashboard…
 bm down      # stop both (database data is kept)
 ```
