@@ -39,8 +39,14 @@ req "search default"    /search
 req "search binary"     "/search?algo=binary"
 req "search hash"       "/search?algo=hash"
 req "search algo=x"     "/search?algo=x"
-req "image default"     /image
-req "image resize"      "/image?op=resize"
+# Bun resizes with its native Bun.Image, which rounds differently from the
+# hand-written resize of the others, so resize compares everything but the
+# pixel checksum and hash. Blur is hand-written everywhere and compared whole.
+req_resize() { # label path
+  req "$1" "$2" | sed -E 's/"checksum":[0-9]+,"hash":[0-9]+/"checksum":(varies),"hash":(varies)/'
+}
+req_resize "image default" /image
+req_resize "image resize"  "/image?op=resize"
 req "image blur"        "/image?op=blur"
 req "image op=x"        "/image?op=x"
 req "image op="         "/image?op="
