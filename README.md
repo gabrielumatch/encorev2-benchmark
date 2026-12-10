@@ -14,10 +14,12 @@ the dashboard, republished to GitHub Pages on every push to `main` from the
 
 ## Results at a glance
 
-Requests per second, run 19 (30 s per test), on an Apple M5 Pro (18 cores)
-under `encore run` with Encore 2.0.6, sent straight to each service's
-process with 10 keep-alive connections. Higher is better; the best of each
-row is in bold.
+<!-- results:start -->
+Requests per second: the newest 30 s result of each test in each language
+(runs 19, 20, 21 and 22), on Apple M5 Pro, 18 cores, 48 GB,
+under `encore run` with Encore 2.0.6, sent straight to each service's process
+with 10 keep-alive connections. Higher is better; the best of each row is
+in bold. This table is generated from `results/bench.db` on every push to `main`.
 
 | req/s | Rust | Go | Bun | Node | Python |
 |---|---:|---:|---:|---:|---:|
@@ -36,8 +38,9 @@ row is in bold.
 | `crud:create` | **225** | 204 | **225** | 79 | 204 |
 | `crud:read` | **46,774** | 18,414 | 25,775 | 16,515 | 7,435 |
 | `crud:list` | **28,350** | 10,466 | 3,044 | 2,425 | 447 |
-| `crud:update` | **24,878** | 10,810 | 13,980 | 11,192 | 6,173 |
-| `crud:delete` | **35,138** | 16,999 | 20,154 | 15,073 | 10,427 |
+| `crud:update` | **27,354** | 12,074 | 13,980 | 11,192 | 6,173 |
+| `crud:delete` | **35,870** | 18,830 | 20,154 | 15,073 | 10,427 |
+<!-- results:end -->
 
 - **Rust is the fastest on every test**, by 1.65× (`sort:merge`) to 6.1×
   (`regex`) over the runner-up; only `crud:create`, which is bcrypt, ties.

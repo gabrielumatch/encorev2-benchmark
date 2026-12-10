@@ -1,6 +1,9 @@
-# Publishes the benchmark results to GitHub Pages on every push to main
-# (a commit pushed or a pull request merged): the dashboard, built as a
-# read-only snapshot of results/bench.db as committed.
+# On every push to main (a commit pushed or a pull request merged), from
+# results/bench.db as committed:
+# - publishes the dashboard to GitHub Pages, as a read-only snapshot;
+# - regenerates the README's results table and its dashboard picture, and
+#   commits them if they changed. Pushes made with the workflow's token start
+#   no new workflow run, so this does not loop.
 name: Publish results
 
 on:
@@ -9,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write # commits the README's table and picture
   pages: write
   id-token: write
 
@@ -26,6 +29,8 @@ jobs:
         working-directory: dashboard
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # to rebase the README commit onto a newer main
       - uses: actions/setup-node@v7
         with:
           node-version: 24 # node:sqlite reads the results database
@@ -36,6 +41,20 @@ jobs:
         env:
           BENCH_STATIC: "1"
           BENCH_BASE_PATH: /${{ github.event.repository.name }}
+      - name: Update the README's results table and picture
+        run: |
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/readme.mjs
+          scripts/screenshot.sh /${{ github.event.repository.name }}
+      - name: Commit them if they changed
+        working-directory: .
+        run: |
+          git add README.md docs/img/dashboard.png
+          if git diff --cached --quiet; then echo "README already up to date"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update the README's results from results/bench.db"
+          git pull --rebase --autostash origin main
+          git push origin HEAD:main
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dashboard/out
