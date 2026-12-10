@@ -15,6 +15,7 @@ import type { Result, Run } from "@/lib/data";
 import { latestBy, withLive } from "@/lib/latest";
 import { useStatus } from "@/lib/use-status";
 import { useUrlState } from "@/lib/url-state";
+import { isStatic } from "@/lib/static";
 import { cn } from "cn";
 
 function Segmented<T extends string | number>({ value, options, onChange, label }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string }) {
@@ -73,8 +74,14 @@ export function Dashboard({ runs, results }: { runs: Run[]; results: Result[] })
             {runs.length} runs · {results.length} results{last?.machine ? ` · ${last.machine}` : ""}
           </span>
           <div className="ml-auto flex items-center gap-4">
-            <AppStatus app={status?.app ?? null} running={status?.running ?? false} loaded={status !== null} />
-            <RunDialog app={status?.app ?? null} running={status?.running ?? false} onStarted={refresh} />
+            {isStatic ? (
+              <Snapshot run={last} />
+            ) : (
+              <>
+                <AppStatus app={status?.app ?? null} running={status?.running ?? false} loaded={status !== null} />
+                <RunDialog app={status?.app ?? null} running={status?.running ?? false} onStarted={refresh} />
+              </>
+            )}
           </div>
         </div>
       </header>
@@ -126,6 +133,19 @@ export function Dashboard({ runs, results }: { runs: Run[]; results: Result[] })
         </Tabs>
       </main>
     </div>
+  );
+}
+
+// Snapshot says what the published page shows: the latest run it holds, and
+// where to run the benchmark yourself.
+function Snapshot({ run }: { run: Run | undefined }) {
+  return (
+    <span className="text-xs text-muted-foreground">
+      {run ? `latest run ${run.id} · ${run.measuredAt.slice(0, 10)} · ` : ""}
+      <a className="underline underline-offset-2 hover:text-foreground" href="https://github.com/gabrielumatch/encorev2-benchmark">
+        run it yourself
+      </a>
+    </span>
   );
 }
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { usePathname, useSearchParams } from "next/navigation";
+import { basePath } from "@/lib/static";
 
 // The page's state lives in the URL, so a link says exactly what is shown
 // (and, on /run, what to run). Defaults are left out to keep links short.
@@ -31,7 +32,8 @@ export function useUrlState() {
   const set = (changes: Params, path = pathname) => {
     const next: Params = Object.fromEntries(search.entries());
     Object.assign(next, changes);
-    window.history.replaceState(null, "", href(path, next));
+    // usePathname leaves out the base path the site is served under.
+    window.history.replaceState(null, "", basePath + href(path, next));
   };
   return { pathname, get, list, set };
 }

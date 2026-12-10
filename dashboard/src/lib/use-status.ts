@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { isStatic } from "@/lib/static";
 
 export interface LiveStep {
   lang: string;
@@ -36,7 +37,8 @@ export interface Status {
 
 // useStatus polls /api/status: every second while a load test runs, every
 // 5 s otherwise. When a run finishes it refreshes the page's data, so the
-// new results show without a reload.
+// new results show without a reload. The static snapshot has no API, so it
+// never polls and the status stays null.
 export function useStatus(): { status: Status | null; refresh: () => void } {
   const [status, setStatus] = useState<Status | null>(null);
   const [tick, setTick] = useState(0);
@@ -44,6 +46,7 @@ export function useStatus(): { status: Status | null; refresh: () => void } {
   const wasRunning = useRef(false);
 
   useEffect(() => {
+    if (isStatic) return;
     let stop = false;
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {

@@ -6,6 +6,10 @@ searching, images, and basic CRUD on Postgres. A CLI (`bm`) runs the app and
 the load tests, every result is stored in a SQLite file in the repo, and a
 dashboard shows them.
 
+**[See the live results](https://gabrielumatch.github.io/encorev2-benchmark/)**:
+the dashboard, republished to GitHub Pages on every push to `main` from the
+`results/bench.db` committed there (`.github/workflows/pages.yml`).
+
 ![The results dashboard](docs/img/dashboard.png)
 
 ## Results at a glance
