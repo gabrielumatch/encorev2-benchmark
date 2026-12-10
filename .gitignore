@@ -9,3 +9,6 @@ secrets.test.user.toml
 results/*-journal
 results/*-wal
 results/*-shm
+
+# macOS Finder metadata
+.DS_Store

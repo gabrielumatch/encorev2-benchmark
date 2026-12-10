@@ -1,16 +1,19 @@
 # encorev2 benchmark
 
+<p align="center">
+  <a href="https://gabrielumatch.github.io/encorev2-benchmark/"><img alt="See the latest results" src="https://img.shields.io/badge/%E2%96%B6%20See%20the%20latest%20results-live%20dashboard-e05297?style=for-the-badge" height="40"></a>
+</p>
+
 The same benchmarks in **Go, Bun, Node, Python and Rust**, run side by side
 by [Encore](https://encore.dev): HTTP overhead, JSON, CPU, sorting,
 searching, images, and basic CRUD on Postgres. A CLI (`bm`) runs the app and
 the load tests, every result is stored in a SQLite file in the repo, and a
 dashboard shows them.
 
-**[See the live results](https://gabrielumatch.github.io/encorev2-benchmark/)**:
-the dashboard, republished to GitHub Pages on every push to `main` from the
-`results/bench.db` committed there (`.github/workflows/pages.yml`).
+<a href="https://gabrielumatch.github.io/encorev2-benchmark/"><img alt="The results dashboard: click to open it" src="docs/img/dashboard.png"></a>
 
-![The results dashboard](docs/img/dashboard.png)
+<p align="center"><b><a href="https://gabrielumatch.github.io/encorev2-benchmark/">Open the live dashboard →</a></b><br>
+<sub>Republished to GitHub Pages on every push to <code>main</code>, from the <code>results/bench.db</code> committed there (<code>.github/workflows/pages.yml</code>).</sub></p>
 
 ## Results at a glance
 
