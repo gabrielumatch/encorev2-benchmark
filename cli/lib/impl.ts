@@ -5,9 +5,12 @@ const nativeResize: Record<string, string> = {
   go: "x/image/draw",
   bun: "Bun.Image",
   node: "sharp",
-  python: "Pillow",
+  python: "numpy + Pillow",
   rust: "image crate",
 };
+
+// Python blurs whole arrays with numpy; every other service loops by hand.
+const nativeBlur: Record<string, string> = { python: "numpy" };
 
 const stdlib: Record<string, string> = {
   "sort:builtin": "stdlib sort",
@@ -25,6 +28,7 @@ const parse: Record<string, string> = {
 
 export function implFor(test: string, lang: string): string {
   if (test === "image:resize") return nativeResize[lang] ?? "hand";
+  if (test === "image:blur") return nativeBlur[lang] ?? "hand";
   if (test === "regex") return regex[lang] ?? "hand";
   if (test === "parse") return parse[lang] ?? "hand";
   if (test.startsWith("crud:")) return "Postgres";

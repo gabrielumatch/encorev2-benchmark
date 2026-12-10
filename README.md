@@ -27,8 +27,8 @@ row is in bold.
 | `search:linear` | **26,762** | 14,894 | 2,938 | 3,510 | 116 |
 | `search:binary` | **13,826** | 8,256 | 1,087 | 1,213 | 94 |
 | `search:hash` | **6,715** | 3,615 | 491 | 337 | 45 |
-| `image:resize` | **11,618** <sub>image crate</sub> | 5,437 <sub>x/image/draw</sub> | 2,483 <sub>Bun.Image</sub> | 1,373 <sub>sharp</sub> | 45 <sub>Pillow</sub> |
-| `image:blur` | **11,282** | 2,594 | 457 | 515 | 5 |
+| `image:resize` | **11,618** <sub>image crate</sub> | 5,437 <sub>x/image/draw</sub> | 2,483 <sub>Bun.Image</sub> | 1,373 <sub>sharp</sub> | 197 <sub>numpy + Pillow</sub> |
+| `image:blur` | **11,282** | 2,594 | 457 | 515 | 79 <sub>numpy</sub> |
 | `crud:create` | **225** | 204 | **225** | 79 | 204 |
 | `crud:read` | **46,774** | 18,414 | 25,775 | 16,515 | 7,435 |
 | `crud:list` | **28,350** | 10,466 | 3,044 | 2,425 | 447 |
@@ -47,7 +47,8 @@ row is in bold.
   (`search:linear`, `search:binary`, `image:blur`): there V8's optimizing
   compiler makes faster code than JavaScriptCore.
 - **Python** keeps a quarter of Rust's pace on `ping`, but on the CPU-bound
-  tests its interpreted loops make it 98× (`cpu`) to 2,000× (`blur`) slower.
+  tests its interpreted loops make it 98× (`cpu`) to 230× (`search:linear`) slower. In
+  `image` it uses numpy and Pillow, as Python image code does (run 22).
 - **`crud:create` is bcrypt**: about 44 ms per request in every language,
   except Node, whose `bcrypt` package hashes 4 at a time on libuv's thread
   pool.
@@ -184,7 +185,7 @@ Every service has the same endpoints, one per benchmark:
 | `regex` | `GET /<svc>/regex` | Finds e-mails and timestamps in 100 KB of log text with the standard regex engine |
 | `sort:merge`, `sort:builtin` | `GET /<svc>/sort?algo=…` | Sorts 10,000 numbers by hand or with the standard library |
 | `search:linear`, `search:binary`, `search:hash` | `GET /<svc>/search?algo=…` | Linear scan, hand-written binary search, standard hash set |
-| `image:resize`, `image:blur` | `GET /<svc>/image?op=…` | Resizes a 320×240 image with the language's usual library, or blurs it by hand |
+| `image:resize`, `image:blur` | `GET /<svc>/image?op=…` | Resizes a 320×240 image with the language's usual library, or blurs it (by hand; numpy in Python) |
 | `crud:create`, `crud:read`, `crud:list`, `crud:update`, `crud:delete` | `/<svc>/users…` | Creates (with a bcrypt hash), reads, lists, renames and deletes users in Postgres, with the same validation everywhere ([contract](docs/crud.md)) |
 
 Every language generates the same numbers and pixels from the same seed and

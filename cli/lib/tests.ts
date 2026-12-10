@@ -29,7 +29,7 @@ export const loadTests: LoadTest[] = [
   { id: "search:binary", summary: "binary search, 10k lookups in 100k", path: () => "search?algo=binary" },
   { id: "search:hash", summary: "standard hash set, 10k lookups in 100k", path: () => "search?algo=hash" },
   { id: "image:resize", summary: "resize 320×240 → 200×150 with the language's library", path: () => "image?op=resize" },
-  { id: "image:blur", summary: "3×3 box blur of 320×240 RGB, by hand", path: () => "image?op=blur" },
+  { id: "image:blur", summary: "3×3 box blur of 320×240 RGB (by hand; numpy in Python)", path: () => "image?op=blur" },
   {
     id: "crud:create",
     summary: "create a user: bcrypt hash and INSERT (POST)",

@@ -17,7 +17,7 @@ its own file under `bench/` in the service (`src/bench/` in Rust):
 | `GET /<svc>/regex`  | Finds the e-mail addresses and timestamps in 100 KB of log text, built once at startup | The standard regex engine |
 | `GET /<svc>/sort?n=N&algo=merge\|builtin` | Generates N numbers (default 10,000) and sorts them with a hand-written merge sort or the standard library's sort | Loops and array access, or the standard sort |
 | `GET /<svc>/search?algo=linear\|binary\|hash` | Looks values up: a linear scan, a hand-written binary search, or the standard hash set | Simple loops, branches, or the standard hash set |
-| `GET /<svc>/image?op=resize\|blur` | Builds a 320×240 RGB image from a formula, then resizes it to 200×150 (bilinear) with each language's usual image library, or applies a 3×3 box blur by hand with integer math | resize: the ecosystem's image library; blur: tight loops over a byte array |
+| `GET /<svc>/image?op=resize\|blur` | Builds a 320×240 RGB image from a formula, then resizes it to 200×150 (bilinear) with each language's usual image library, or applies a 3×3 box blur with integer math (by hand, or with numpy in Python) | resize: the ecosystem's image library; blur: tight loops over a byte array, or numpy's array operations |
 
 Every service generates the same numbers with the same xorshift32 generator
 and a fixed seed, the same log text and the same image pixels, so parse,
@@ -43,15 +43,18 @@ with their bilinear filter:
 | Go | `golang.org/x/image/draw` (`BiLinear`) | the request's goroutine |
 | Bun | `Bun.Image`, built in | Bun's worker threads |
 | Node | `sharp` (libvips) | libvips's thread pool |
-| Python | Pillow | a worker thread (`asyncio.to_thread`); Pillow releases the GIL |
+| Python | Pillow, on pixels built with numpy | a worker thread (`asyncio.to_thread`); Pillow releases the GIL |
 | Rust | `image` crate (`imageops::resize`, `Triangle`) | the request's task |
 
 Each library rounds differently, so `bm parity` compares resize by size only.
 Only Bun pays an extra round trip: `Bun.Image` takes and returns encoded
 images, so the service passes the pixels in as an uncompressed BMP and reads
-them back from a PNG with compression 0. `blur` stays hand-written
-everywhere, the same algorithm in every language, and is compared byte for
-byte.
+them back from a PNG with compression 0. `blur` is the same algorithm in
+every language and is compared byte for byte. It is hand-written everywhere
+except Python, which builds the pixels and blurs them with numpy, the way
+Python image code is written: a pixel loop in CPython takes about 200 ms
+per request. The numpy version gives the same bytes; the service's tests
+check it against the loop.
 
 The CRUD tests work on the users API described in [crud.md](crud.md), the
 same in every language, on each service's own Postgres database.
@@ -364,8 +367,9 @@ every case, building the data is part of the request.
 ### 8. Images: `GET /image?op=resize|blur`
 
 A 320×240 RGB image, built from a formula on every request, then resized to
-200×150 with each language's usual library, or blurred with a hand-written
-3×3 box blur.
+200×150 with each language's usual library, or blurred with a 3×3 box blur,
+hand-written except in Python (numpy). Python's rows are from run 22, after
+the switch to numpy; the rest are from run 19.
 
 **Resize, with the language's library**
 
@@ -375,9 +379,9 @@ A 320×240 RGB image, built from a formula on every request, then resized to
 | Go | 5,437 | 47% | 0.84 | 1.84 | 1.76 | 2.06 | 2.40 | 2.61 | 3.06 | 27.32 |
 | Bun | 2,483 | 21% | 2.28 | 4.03 | 3.54 | 3.97 | 6.58 | 7.17 | 8.09 | 33.32 |
 | Node | 1,373 | 12% | 2.61 | 7.28 | 7.17 | 7.66 | 8.21 | 8.61 | 9.51 | 12.12 |
-| Python | 45 | 0% | 98.02 | 222.69 | 206.11 | 259.04 | 295.39 | 312.31 | 333.91 | 369.16 |
+| Python | 197 | 2% | 14.18 | 50.77 | 49.49 | 53.10 | 55.58 | 58.20 | 64.06 | 85.84 |
 
-**Blur, hand-written in every language**
+**Blur, hand-written (numpy in Python)**
 
 | Service | req/s | % of fastest | min | avg | p50 | p75 | p90 | p95 | p99 | max |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -385,7 +389,7 @@ A 320×240 RGB image, built from a formula on every request, then resized to
 | Go | 2,594 | 23% | 2.82 | 3.85 | 3.79 | 4.02 | 4.32 | 4.51 | 4.90 | 9.71 |
 | Node | 515 | 5% | 2.55 | 19.41 | 17.70 | 19.22 | 20.91 | 34.53 | 36.71 | 92.09 |
 | Bun | 457 | 4% | 2.86 | 21.89 | 19.67 | 20.32 | 38.00 | 39.16 | 41.34 | 72.61 |
-| Python | 5 | 0% | 218.39 | 2109.35 | 2177.94 | 2185.96 | 2193.37 | 2199.79 | 2203.47 | 2203.56 |
+| Python | 79 | 1% | 12.02 | 126.07 | 125.13 | 129.05 | 135.98 | 139.59 | 164.03 | 215.03 |
 
 **What it measures.** `blur` is about 2 million additions over a byte array
 per request: the language and its compiler alone. `resize` is what a service
@@ -399,8 +403,12 @@ library.
   same reason as in `search:linear`: in this kind of tight loop over a typed
   array, V8's optimizing compiler produces faster code than JavaScriptCore's.
   Running the same function 1,000 times without HTTP: Node 1.63 ms, Bun
-  1.84 ms. Python interprets about 2 million loop iterations per request, so
-  each request takes more than 2 s.
+  1.84 ms. Python does the blur with numpy: building the pixels, blurring
+  and summing take under 1 ms. Most of its 13 ms per request (in a single
+  thread) is the FNV-1a hash of the 230,400 output bytes, which stays a
+  Python loop because each step depends on the one before. Written as a
+  pixel loop, as in run 19, the blur took about 200 ms and Python did 5
+  req/s.
 - **Resize:** this image is small, so a library's fixed cost per call
   matters as much as its resampling speed. Rust's and Go's libraries run in
   the request's own thread, with nothing to set up. `sharp` sets up a libvips
@@ -410,8 +418,10 @@ library.
   `sharp`. `Bun.Image` also works on another thread and adds a BMP-in,
   PNG-out round trip, yet it beats Bun's hand-written resize (about 1,730
   req/s): its native resize is fast enough to pay for the detour. Python
-  spends most of each request building the 230,400 source bytes in
-  interpreted Python (about 35 ms); Pillow's resize itself is quick.
+  builds the pixels with numpy and resizes with Pillow in about 1 ms; the
+  rest of its 5 ms per request is the FNV-1a hash in a Python loop. Building
+  the pixels in a Python loop, as in run 19, took about 20 ms, and Python did
+  45 req/s.
 
 ### 9. CRUD on Postgres
 

@@ -57,7 +57,7 @@ export const TEST_SUMMARY: Record<string, string> = {
   "search:binary": "binary search, 10k lookups in 100k",
   "search:hash": "standard hash set, 10k lookups in 100k",
   "image:resize": "resize 320×240 → 200×150, language's library",
-  "image:blur": "3×3 box blur of 320×240 RGB, by hand",
+  "image:blur": "3×3 box blur of 320×240 RGB (by hand; numpy in Python)",
 };
 
 export type Metric = "rps" | "p50" | "p99" | "rssMb";

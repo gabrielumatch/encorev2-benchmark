@@ -9,8 +9,13 @@ dependencies = [
     "bcrypt>=4",
     "pillow>=13.0.0",
     "pydantic>=2",
+    "numpy>=2.5",
 ]
 
 [dependency-groups]
 # `encore test` runs the tests with pytest. Encore's builds leave this group out.
 dev = ["pytest>=9.2"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
