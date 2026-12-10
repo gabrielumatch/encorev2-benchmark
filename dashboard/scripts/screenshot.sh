@@ -19,7 +19,8 @@ done
 [ -f "$here/out/index.html" ] || { echo "screenshot.sh: no out/index.html; build with BENCH_STATIC=1 first" >&2; exit 1; }
 
 site=$(mktemp -d)
-trap '{ kill "$server" && wait "$server"; } 2>/dev/null; rm -rf "$site"' EXIT
+# Stop the server and keep the script's own exit status, not the server's 143.
+trap 'rc=$?; kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true; rm -rf "$site"; exit $rc' EXIT
 mkdir -p "$site$(dirname "$base")"
 cp -R "$here/out" "$site$base"
 python3 -m http.server "$port" --bind 127.0.0.1 --directory "$site" >/dev/null 2>&1 &
